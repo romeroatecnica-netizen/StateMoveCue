@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://statemovecue.bastelar.com/sitemap.xml

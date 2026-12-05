@@ -1,0 +1,6 @@
+{
+  "name": "StateMoveCue",
+  "description": "State-to-state relocation paycheck, housing/property tax and break-even salary comparator (State A vs. State B) running 100% client-side.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
