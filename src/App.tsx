@@ -13,6 +13,7 @@ import {
 import { EditorialGuide } from './components/EditorialGuide';
 import {
   BreakEvenCurveSvg,
+  RelocationTimelineSvg,
   StateComparisonChartSvg,
   StateMoveCueSvg,
 } from './components/StateCharts';
@@ -25,6 +26,7 @@ import {
 } from './i18n/translations';
 import {
   buildComparisonCsv,
+  calculateMonthlyMortgagePI,
   CANONICAL_ORIGIN,
   compareRelocation,
   computeMonthlyPropertyTax,
@@ -38,9 +40,10 @@ import {
   STATE_LIST,
   STATE_PROFILES,
   StateCode,
+  StateHousingInput,
 } from './utils/stateMoveEngine';
 
-const STORAGE_SCENARIO_KEY = 'statemovecue_state_v1';
+const STORAGE_SCENARIO_KEY = 'statemovecue_state_v2';
 const STORAGE_LANG_KEY = 'statemovecue_lang_v1';
 
 function formatCurrency(val: number, showSign = false): string {
@@ -60,7 +63,9 @@ function loadInitialScenario(): RelocationScenario {
   const fromHash = decodeScenarioFromHash(window.location.hash);
   if (fromHash) return fromHash;
   try {
-    const raw = window.localStorage.getItem(STORAGE_SCENARIO_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_SCENARIO_KEY) ??
+      window.localStorage.getItem('statemovecue_state_v1');
     if (raw) {
       const parsed = sanitizeScenario(JSON.parse(raw));
       if (parsed) return parsed;
@@ -86,6 +91,9 @@ export default function App() {
 
   const comparison = useMemo(() => compareRelocation(scenario), [scenario]);
 
+  const profileA = STATE_PROFILES[scenario.originState];
+  const profileB = STATE_PROFILES[scenario.destinationState];
+
   // Persist scenario & update URL hash
   useEffect(() => {
     try {
@@ -107,7 +115,7 @@ export default function App() {
     }
   }, [scenario]);
 
-  // Persist language & sync SEO metadata / JSON-LD / dir="rtl|ltr"
+  // Persist language & sync programmatic SEO metadata / JSON-LD / dir="rtl|ltr"
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_LANG_KEY, lang);
@@ -117,7 +125,17 @@ export default function App() {
 
     document.documentElement.lang = lang;
     document.documentElement.dir = langMeta.dir;
-    document.title = t.metaTitle;
+
+    const programmaticTitle =
+      lang === 'en'
+        ? `Property Tax vs. State Income Tax: ${profileA.name} vs. ${profileB.name} | StateMoveCue`
+        : t.metaTitle;
+    const programmaticDesc =
+      lang === 'en'
+        ? `Compare property tax vs. state income tax moving from ${profileA.name} to ${profileB.name}, rent vs. buy in ${profileB.name}, cost of owning a home after taxes, and relocation break-even.`
+        : t.metaDescription;
+
+    document.title = programmaticTitle;
 
     const canonicalUrl = getCanonicalUrlForLang(lang);
 
@@ -126,12 +144,12 @@ export default function App() {
       if (el) el.setAttribute('content', content);
     };
 
-    setMeta('meta[name="description"]', t.metaDescription);
-    setMeta('meta[property="og:title"]', t.metaTitle);
-    setMeta('meta[property="og:description"]', t.metaDescription);
+    setMeta('meta[name="description"]', programmaticDesc);
+    setMeta('meta[property="og:title"]', programmaticTitle);
+    setMeta('meta[property="og:description"]', programmaticDesc);
     setMeta('meta[property="og:url"]', canonicalUrl);
-    setMeta('meta[name="twitter:title"]', t.metaTitle);
-    setMeta('meta[name="twitter:description"]', t.metaDescription);
+    setMeta('meta[name="twitter:title"]', programmaticTitle);
+    setMeta('meta[name="twitter:description"]', programmaticDesc);
 
     const canonicalLink = document.querySelector('link[rel="canonical"]');
     if (canonicalLink) {
@@ -150,7 +168,7 @@ export default function App() {
             applicationCategory: 'FinanceApplication',
             operatingSystem: 'All',
             inLanguage: lang,
-            description: t.metaDescription,
+            description: programmaticDesc,
             offers: {
               '@type': 'Offer',
               price: '0',
@@ -160,12 +178,12 @@ export default function App() {
           {
             '@type': 'HowTo',
             name: t.heroTitle,
-            description: t.heroSubtitle,
+            description: programmaticDesc,
             step: [
               { '@type': 'HowToStep', name: t.schemaStep1, text: t.originStateLabel },
-              { '@type': 'HowToStep', name: t.schemaStep2, text: t.filingStatusLabel },
-              { '@type': 'HowToStep', name: t.schemaStep3, text: t.housingSectionHeading },
-              { '@type': 'HowToStep', name: t.schemaStep4, text: t.kpiBreakEvenTitle },
+              { '@type': 'HowToStep', name: t.schemaStep2, text: t.combinedTaxBlockTitle },
+              { '@type': 'HowToStep', name: t.schemaStep3, text: t.rentVsBuyBlockTitle },
+              { '@type': 'HowToStep', name: t.schemaStep4, text: t.breakEvenRelocBlockTitle },
             ],
           },
           {
@@ -183,7 +201,7 @@ export default function App() {
       };
       jsonLdEl.textContent = JSON.stringify(schemaGraph);
     }
-  }, [lang, langMeta.dir, t]);
+  }, [lang, langMeta.dir, profileA.name, profileB.name, t]);
 
   const handleLanguageChange = (nextLang: LangCode) => {
     setLang(nextLang);
@@ -201,23 +219,34 @@ export default function App() {
   };
 
   const handleStateAChange = (nextCode: StateCode) => {
+    const p = STATE_PROFILES[nextCode];
     setScenario((prev) => ({
       ...prev,
       originState: nextCode,
       housingA: {
         ...prev.housingA,
-        propertyTaxAnnualPct: STATE_PROFILES[nextCode].typicalPropertyTaxPct,
+        homeValue: p.typicalHomeValue,
+        monthlyRent: p.typicalMonthlyRent,
+        propertyTaxAnnualPct: p.typicalPropertyTaxPct,
+        monthlyPropertyTaxDirect: Math.round((p.typicalHomeValue * (p.typicalPropertyTaxPct / 100)) / 12),
+        annualHomeInsurance: Math.round(p.typicalHomeValue * (p.typicalInsurancePct / 100)),
       },
     }));
   };
 
   const handleStateBChange = (nextCode: StateCode) => {
+    const p = STATE_PROFILES[nextCode];
     setScenario((prev) => ({
       ...prev,
       destinationState: nextCode,
+      destComparableMonthlyRent: p.typicalMonthlyRent,
       housingB: {
         ...prev.housingB,
-        propertyTaxAnnualPct: STATE_PROFILES[nextCode].typicalPropertyTaxPct,
+        homeValue: p.typicalHomeValue,
+        monthlyRent: p.typicalMonthlyRent,
+        propertyTaxAnnualPct: p.typicalPropertyTaxPct,
+        monthlyPropertyTaxDirect: Math.round((p.typicalHomeValue * (p.typicalPropertyTaxPct / 100)) / 12),
+        annualHomeInsurance: Math.round(p.typicalHomeValue * (p.typicalInsurancePct / 100)),
       },
     }));
   };
@@ -229,6 +258,14 @@ export default function App() {
       destinationState: prev.originState,
       housingA: { ...prev.housingB },
       housingB: { ...prev.housingA },
+      destComparableMonthlyRent: prev.housingA.monthlyRent,
+    }));
+  };
+
+  const updateHousing = (side: 'housingA' | 'housingB', patch: Partial<StateHousingInput>) => {
+    setScenario((prev) => ({
+      ...prev,
+      [side]: { ...prev[side], ...patch },
     }));
   };
 
@@ -239,21 +276,24 @@ export default function App() {
   }, [scenario, lang]);
 
   const whatsappHref = useMemo(() => {
-    const { stateA, stateB, annualTakeHomeDelta, monthlyNetAfterHousingDelta, breakEvenPostHousingGross, breakEvenPaycheckGross } =
-      comparison;
-    const beGross = scenario.housingEnabled ? breakEvenPostHousingGross : breakEvenPaycheckGross;
+    const {
+      stateA,
+      stateB,
+      combinedStateAndPropertyTaxDelta,
+      annualNetAfterHousingDelta,
+      breakEvenMonths,
+    } = comparison;
     const lines = [
       `StateMoveCue (${stateA.stateCode} -> ${stateB.stateCode})`,
-      `${t.rowGrossSalary}: ${formatCurrency(stateA.annualGross)}`,
-      `${t.kpiNetGainTitle}: ${formatCurrency(annualTakeHomeDelta, true)}${t.annualSuffix}`,
-      scenario.housingEnabled
-        ? `${t.kpiPostHousingDeltaTitle}: ${formatCurrency(monthlyNetAfterHousingDelta, true)}${t.monthlySuffix}`
-        : null,
-      `${t.kpiBreakEvenTitle}: ${formatCurrency(beGross)}`,
+      `${t.kpiCombinedTaxTitle}: ${formatCurrency(combinedStateAndPropertyTaxDelta, true)}${t.annualSuffix}`,
+      `${t.kpiNetRelocationTitle}: ${formatCurrency(annualNetAfterHousingDelta, true)}${t.annualSuffix}`,
+      `${t.kpiBreakEvenMonthsTitle}: ${
+        breakEvenMonths !== null ? `${breakEvenMonths} ${t.monthsUnit}` : t.neverBreaksEven
+      }`,
       canonicalShareUrl,
-    ].filter(Boolean);
+    ];
     return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
-  }, [comparison, scenario.housingEnabled, t, canonicalShareUrl]);
+  }, [comparison, t, canonicalShareUrl]);
 
   const handleCopyShareLink = async () => {
     try {
@@ -261,7 +301,6 @@ export default function App() {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2200);
     } catch {
-      // Fallback selection copy
       const input = document.createElement('input');
       input.value = canonicalShareUrl;
       document.body.appendChild(input);
@@ -311,7 +350,8 @@ export default function App() {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const rawScenario = parsed && typeof parsed === 'object' && 'scenario' in parsed ? parsed.scenario : parsed;
+      const rawScenario =
+        parsed && typeof parsed === 'object' && 'scenario' in parsed ? parsed.scenario : parsed;
       const sanitized = sanitizeScenario(rawScenario);
       if (!sanitized) {
         setImportFeedback({ type: 'error', message: t.importError });
@@ -325,21 +365,325 @@ export default function App() {
     window.setTimeout(() => setImportFeedback(null), 3500);
   };
 
-  const { stateA, stateB } = comparison;
-  const profileA = STATE_PROFILES[scenario.originState];
-  const profileB = STATE_PROFILES[scenario.destinationState];
-  const monthlyPropTaxA = computeMonthlyPropertyTax(scenario.housingA);
-  const monthlyPropTaxB = computeMonthlyPropertyTax(scenario.housingB);
+  const { stateA, stateB, destRentVsBuy } = comparison;
+  const combinedTaxSavesMoney = comparison.combinedStateAndPropertyTaxDelta <= 0;
+  const netCashFlowPositive = comparison.annualNetAfterHousingDelta >= 0;
 
-  const activeBreakEvenGross = scenario.housingEnabled
-    ? comparison.breakEvenPostHousingGross
-    : comparison.breakEvenPaycheckGross;
-  const activeBreakEvenDelta = scenario.housingEnabled
-    ? comparison.breakEvenPostHousingDelta
-    : comparison.breakEvenPaycheckDelta;
+  const renderHousingInputsCard = (
+    side: 'housingA' | 'housingB',
+    stateCode: StateCode,
+    label: string,
+    housing: StateHousingInput
+  ) => {
+    const estPI = housing.overrideMortgagePI
+      ? housing.monthlyMortgageDirect
+      : calculateMonthlyMortgagePI(
+          housing.homeValue,
+          housing.downPaymentPct,
+          housing.mortgageRatePct,
+          housing.loanTermYears
+        );
+    const estPropTax = computeMonthlyPropertyTax(housing);
 
-  const isNetGainPositive = comparison.annualTakeHomeDelta >= 0;
-  const isPostHousingPositive = comparison.annualNetAfterHousingDelta >= 0;
+    return (
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-900">
+            {label} ({stateCode})
+          </span>
+          <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-200/70 rounded-md">
+            <button
+              type="button"
+              onClick={() => updateHousing(side, { tenureMode: 'own' })}
+              className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer ${
+                housing.tenureMode === 'own' ? 'bg-white text-slate-900' : 'text-slate-600'
+              }`}
+            >
+              {t.tenureOwnLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => updateHousing(side, { tenureMode: 'rent' })}
+              className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer ${
+                housing.tenureMode === 'rent' ? 'bg-white text-slate-900' : 'text-slate-600'
+              }`}
+            >
+              {t.tenureRentLabel}
+            </button>
+          </div>
+        </div>
+
+        {housing.tenureMode === 'rent' ? (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor={`${side}-rent`} className="block text-[11px] text-slate-600 mb-1">
+                {t.monthlyRentLabel}
+              </label>
+              <input
+                id={`${side}-rent`}
+                type="number"
+                min={0}
+                step={50}
+                value={housing.monthlyRent}
+                onChange={(e) =>
+                  updateHousing(side, { monthlyRent: Math.max(0, Number(e.target.value) || 0) })
+                }
+                className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor={`${side}-rins`} className="block text-[11px] text-slate-600 mb-1">
+                {t.rentersInsuranceLabel}
+              </label>
+              <input
+                id={`${side}-rins`}
+                type="number"
+                min={0}
+                step={5}
+                value={housing.monthlyRentersInsurance}
+                onChange={(e) =>
+                  updateHousing(side, {
+                    monthlyRentersInsurance: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor={`${side}-hval`} className="block text-[11px] text-slate-600 mb-1">
+                  {t.homeValueLabel}
+                </label>
+                <input
+                  id={`${side}-hval`}
+                  type="number"
+                  min={0}
+                  step={10000}
+                  value={housing.homeValue}
+                  onChange={(e) =>
+                    updateHousing(side, { homeValue: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor={`${side}-down`} className="block text-[11px] text-slate-600 mb-1">
+                  {t.downPaymentPctLabel}
+                </label>
+                <input
+                  id={`${side}-down`}
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={housing.downPaymentPct}
+                  onChange={(e) =>
+                    updateHousing(side, {
+                      downPaymentPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor={`${side}-rate`} className="block text-[11px] text-slate-600 mb-1">
+                  {t.mortgageRatePctLabel}
+                </label>
+                <input
+                  id={`${side}-rate`}
+                  type="number"
+                  min={0}
+                  max={20}
+                  step={0.125}
+                  disabled={housing.overrideMortgagePI}
+                  value={housing.mortgageRatePct}
+                  onChange={(e) =>
+                    updateHousing(side, {
+                      mortgageRatePct: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label htmlFor={`${side}-term`} className="block text-[11px] text-slate-600 mb-1">
+                  {t.loanTermYearsLabel}
+                </label>
+                <select
+                  id={`${side}-term`}
+                  disabled={housing.overrideMortgagePI}
+                  value={housing.loanTermYears}
+                  onChange={(e) => updateHousing(side, { loanTermYears: Number(e.target.value) })}
+                  className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums disabled:opacity-50"
+                >
+                  <option value={30}>30</option>
+                  <option value={20}>20</option>
+                  <option value={15}>15</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={housing.overrideMortgagePI}
+                onChange={(e) => updateHousing(side, { overrideMortgagePI: e.target.checked })}
+                className="rounded border-slate-300 text-[#1E40AF]"
+              />
+              <span>{t.overrideMortgageLabel}</span>
+            </label>
+
+            {housing.overrideMortgagePI && (
+              <div>
+                <label htmlFor={`${side}-mpid`} className="block text-[11px] text-slate-600 mb-1">
+                  {t.monthlyMortgageDirectLabel}
+                </label>
+                <input
+                  id={`${side}-mpid`}
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={housing.monthlyMortgageDirect}
+                  onChange={(e) =>
+                    updateHousing(side, {
+                      monthlyMortgageDirect: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                />
+              </div>
+            )}
+
+            <div className="pt-1 border-t border-slate-200/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-600">{t.propertyTaxModeLabel}</span>
+                <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-200/70 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => updateHousing(side, { propertyTaxMode: 'percent' })}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                      housing.propertyTaxMode === 'percent'
+                        ? 'bg-white text-slate-900'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {t.propModePercent}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateHousing(side, { propertyTaxMode: 'direct' })}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                      housing.propertyTaxMode === 'direct'
+                        ? 'bg-white text-slate-900'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {t.propModeDirect}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {housing.propertyTaxMode === 'percent' ? (
+                  <div>
+                    <label htmlFor={`${side}-ptaxp`} className="block text-[10px] text-slate-600 mb-1">
+                      {t.propTaxPctLabel}
+                    </label>
+                    <input
+                      id={`${side}-ptaxp`}
+                      type="number"
+                      min={0}
+                      max={10}
+                      step={0.05}
+                      value={housing.propertyTaxAnnualPct}
+                      onChange={(e) =>
+                        updateHousing(side, {
+                          propertyTaxAnnualPct: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor={`${side}-ptaxd`} className="block text-[10px] text-slate-600 mb-1">
+                      {t.monthlyPropTaxLabel}
+                    </label>
+                    <input
+                      id={`${side}-ptaxd`}
+                      type="number"
+                      min={0}
+                      step={25}
+                      value={housing.monthlyPropertyTaxDirect}
+                      onChange={(e) =>
+                        updateHousing(side, {
+                          monthlyPropertyTaxDirect: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor={`${side}-ins`} className="block text-[10px] text-slate-600 mb-1">
+                    {t.annualInsuranceLabel}
+                  </label>
+                  <input
+                    id={`${side}-ins`}
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={housing.annualHomeInsurance}
+                    onChange={(e) =>
+                      updateHousing(side, {
+                        annualHomeInsurance: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor={`${side}-hoa`} className="block text-[10px] text-slate-600 mb-1">
+                    {t.monthlyHoaLabel}
+                  </label>
+                  <input
+                    id={`${side}-hoa`}
+                    type="number"
+                    min={0}
+                    step={25}
+                    value={housing.monthlyHoa}
+                    onChange={(e) =>
+                      updateHousing(side, { monthlyHoa: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-600 font-mono tabular-nums pt-1 border-t border-slate-200/70 flex flex-wrap justify-between gap-2">
+              <span>
+                {t.estimatedMortgagePILabel}: {formatCurrency(estPI)}
+                {t.monthlySuffix}
+              </span>
+              <span>
+                Prop Tax: {formatCurrency(estPropTax)}
+                {t.monthlySuffix}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
@@ -361,10 +705,16 @@ export default function App() {
               {t.navComparator}
             </a>
             <a
-              href="#breakdown"
+              href="#combined-tax"
               className="hover:text-slate-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
-              {t.navBreakdown}
+              {t.navCombinedTax}
+            </a>
+            <a
+              href="#rent-vs-buy"
+              className="hover:text-slate-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            >
+              {t.navRentVsBuy}
             </a>
             <a
               href="#break-even"
@@ -377,12 +727,6 @@ export default function App() {
               className="hover:text-slate-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               {t.navGuide}
-            </a>
-            <a
-              href="#faq"
-              className="hover:text-slate-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
-            >
-              {t.navFaq}
             </a>
           </nav>
 
@@ -410,7 +754,9 @@ export default function App() {
         {/* Hero Section */}
         <section id="comparator" className="space-y-5">
           <div className="max-w-4xl space-y-2.5">
-            <p className="text-xs font-medium text-slate-500">{t.heroMetaLine}</p>
+            <p className="text-xs font-medium text-slate-500">
+              {t.heroMetaLine} · {profileA.name} ({stateA.stateCode}) → {profileB.name} ({stateB.stateCode})
+            </p>
             <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 [text-wrap:balance] leading-tight">
               {t.heroTitle}
             </h1>
@@ -429,8 +775,7 @@ export default function App() {
                 const isActive =
                   scenario.originState === preset.scenario.originState &&
                   scenario.destinationState === preset.scenario.destinationState &&
-                  scenario.annualGrossSalary === preset.scenario.annualGrossSalary &&
-                  scenario.filingStatus === preset.scenario.filingStatus;
+                  scenario.annualGrossSalary === preset.scenario.annualGrossSalary;
                 return (
                   <button
                     key={preset.id}
@@ -541,20 +886,21 @@ export default function App() {
           )}
         </section>
 
-        {/* Print Summary Header (visible only when printing) */}
+        {/* Print Summary Header */}
         <div className="hidden print:block mb-6 pb-4 border-b border-slate-300">
           <div className="text-lg font-bold text-slate-900">
             StateMoveCue — {stateA.stateCode} ({profileA.name}) → {stateB.stateCode} ({profileB.name})
           </div>
           <div className="text-xs text-slate-600 mt-1 tabular-nums">
-            {t.rowGrossSalary}: {formatCurrency(stateA.annualGross)} · {t.filingStatusLabel}: {scenario.filingStatus} · {canonicalShareUrl}
+            {t.rowGrossSalary}: {formatCurrency(stateA.annualGross)} · {t.filingStatusLabel}:{' '}
+            {scenario.filingStatus} · {canonicalShareUrl}
           </div>
         </div>
 
         {/* Main Two-Column Workspace */}
         <section className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Inputs Column */}
-          <div className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-5 sm:p-6 space-y-6 no-print">
+          <div className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-5 sm:p-6 space-y-5 no-print">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-base font-semibold text-slate-900">{t.inputsHeading}</h2>
               <button
@@ -588,10 +934,11 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
                   {profileA.taxType === 'none'
                     ? t.noStateTaxNote
-                    : `Top marginal: ${(profileA.topMarginalRate * 100).toFixed(2)}%`}
+                    : `Income ${(profileA.topMarginalRate * 100).toFixed(1)}%`}{' '}
+                  · Prop ~{profileA.typicalPropertyTaxPct.toFixed(2)}%
                 </p>
               </div>
 
@@ -614,10 +961,11 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
                   {profileB.taxType === 'none'
                     ? t.noStateTaxNote
-                    : `Top marginal: ${(profileB.topMarginalRate * 100).toFixed(2)}%`}
+                    : `Income ${(profileB.topMarginalRate * 100).toFixed(1)}%`}{' '}
+                  · Prop ~{profileB.typicalPropertyTaxPct.toFixed(2)}%
                   {scenario.destinationState === 'PA' ? ` · ${t.pa401kNote}` : ''}
                 </p>
               </div>
@@ -655,10 +1003,10 @@ export default function App() {
                 />
                 <input
                   type="range"
-                  min={40000}
+                  min={50000}
                   max={450000}
                   step={5000}
-                  value={Math.min(450000, Math.max(40000, scenario.annualGrossSalary))}
+                  value={Math.min(450000, Math.max(50000, scenario.annualGrossSalary))}
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     setScenario((prev) => ({
@@ -687,7 +1035,7 @@ export default function App() {
                         : prev.annualGrossSalary,
                     }))
                   }
-                  className="rounded border-slate-300 text-[#1E40AF] focus:ring-[#1E40AF]"
+                  className="rounded border-slate-300 text-[#1E40AF]"
                 />
                 <span>{t.customDestSalaryToggle}</span>
               </label>
@@ -713,58 +1061,54 @@ export default function App() {
                         destinationGrossSalary: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/20 focus:border-[#1E40AF]"
+                    className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm font-mono tabular-nums text-slate-900"
                   />
                 </div>
               )}
             </div>
 
-            {/* Filing Status */}
-            <div className="pt-4 border-t border-slate-100">
-              <span className="block text-xs font-medium text-slate-700 mb-2">
-                {t.filingStatusLabel}
-              </span>
-              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
-                {(
-                  [
-                    ['single', t.filingSingle],
-                    ['married_joint', t.filingMarriedJoint],
-                    ['head_of_household', t.filingHeadHousehold],
-                  ] as Array<[FilingStatus, string]>
-                ).map(([status, label]) => {
-                  const active = scenario.filingStatus === status;
-                  return (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setScenario((prev) => ({ ...prev, filingStatus: status }))}
-                      className={`px-2 py-2 rounded-md text-xs font-medium transition-colors truncate cursor-pointer ${
-                        active
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                      title={label}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Pre-Tax Deductions */}
+            {/* Filing Status & Pre-Tax */}
             <div className="pt-4 border-t border-slate-100 space-y-3">
-              <h3 className="text-xs font-semibold text-slate-800">{t.preTaxHeading}</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                  {t.filingStatusLabel}
+                </span>
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+                  {(
+                    [
+                      ['single', t.filingSingle],
+                      ['married_joint', t.filingMarriedJoint],
+                      ['head_of_household', t.filingHeadHousehold],
+                    ] as Array<[FilingStatus, string]>
+                  ).map(([status, label]) => {
+                    const active = scenario.filingStatus === status;
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setScenario((prev) => ({ ...prev, filingStatus: status }))}
+                        className={`px-2 py-1.5 rounded-md text-xs font-medium transition-colors truncate cursor-pointer ${
+                          active
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label htmlFor="pretax-401k" className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label htmlFor="pretax-401k" className="block text-[11px] text-slate-600 mb-1">
                     {t.preTax401kLabel}
                   </label>
                   <input
                     id="pretax-401k"
                     type="number"
                     min={0}
-                    max={70000}
                     step={500}
                     value={scenario.preTax401k}
                     onChange={(e) =>
@@ -773,18 +1117,17 @@ export default function App() {
                         preTax401k: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0] text-xs font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] text-xs font-mono tabular-nums"
                   />
                 </div>
                 <div>
-                  <label htmlFor="pretax-hsa" className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label htmlFor="pretax-hsa" className="block text-[11px] text-slate-600 mb-1">
                     {t.preTaxHsaLabel}
                   </label>
                   <input
                     id="pretax-hsa"
                     type="number"
                     min={0}
-                    max={20000}
                     step={250}
                     value={scenario.preTaxHsaFsa}
                     onChange={(e) =>
@@ -793,18 +1136,17 @@ export default function App() {
                         preTaxHsaFsa: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0] text-xs font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] text-xs font-mono tabular-nums"
                   />
                 </div>
                 <div>
-                  <label htmlFor="pretax-med" className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label htmlFor="pretax-med" className="block text-[11px] text-slate-600 mb-1">
                     {t.preTaxMedicalLabel}
                   </label>
                   <input
                     id="pretax-med"
                     type="number"
                     min={0}
-                    max={50000}
                     step={200}
                     value={scenario.preTaxMedical}
                     onChange={(e) =>
@@ -813,326 +1155,109 @@ export default function App() {
                         preTaxMedical: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0] text-xs font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#1E40AF]"
+                    className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] text-xs font-mono tabular-nums"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Housing & Property Tax Adjustment */}
-            <div className="pt-4 border-t border-slate-100 space-y-4">
+            {/* Homeownership / Housing Inputs for State A & State B */}
+            <div className="pt-4 border-t border-slate-100 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-slate-800">{t.housingSectionHeading}</h3>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={scenario.housingEnabled}
                     onChange={(e) =>
                       setScenario((prev) => ({ ...prev, housingEnabled: e.target.checked }))
                     }
-                    className="rounded border-slate-300 text-[#1E40AF] focus:ring-[#1E40AF]"
+                    className="rounded border-slate-300 text-[#1E40AF]"
                   />
                   <span>{t.housingToggleLabel}</span>
                 </label>
               </div>
 
               {scenario.housingEnabled && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* State A Housing */}
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3.5 space-y-3">
-                    <div className="text-xs font-semibold text-slate-900">
-                      {t.stateALabel} ({scenario.originState})
-                    </div>
-                    <div>
-                      <label htmlFor="rent-a" className="block text-[11px] text-slate-600 mb-1">
-                        {t.monthlyRentMortgageLabel}
-                      </label>
-                      <input
-                        id="rent-a"
-                        type="number"
-                        min={0}
-                        step={50}
-                        value={scenario.housingA.monthlyRentOrMortgage}
-                        onChange={(e) =>
-                          setScenario((prev) => ({
-                            ...prev,
-                            housingA: {
-                              ...prev.housingA,
-                              monthlyRentOrMortgage: Math.max(0, Number(e.target.value) || 0),
-                            },
-                          }))
-                        }
-                        className="w-full h-9 px-2.5 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums text-slate-900"
-                      />
-                    </div>
-
-                    <div>
-                      <span className="block text-[11px] text-slate-600 mb-1">
-                        {t.propertyTaxModeLabel}
-                      </span>
-                      <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-200/70 rounded-md">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setScenario((prev) => ({
-                              ...prev,
-                              housingA: { ...prev.housingA, propertyTaxMode: 'percent' },
-                            }))
-                          }
-                          className={`py-1 px-1.5 rounded text-[11px] font-medium truncate cursor-pointer ${
-                            scenario.housingA.propertyTaxMode === 'percent'
-                              ? 'bg-white text-slate-900'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {t.propModePercent}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setScenario((prev) => ({
-                              ...prev,
-                              housingA: { ...prev.housingA, propertyTaxMode: 'direct' },
-                            }))
-                          }
-                          className={`py-1 px-1.5 rounded text-[11px] font-medium truncate cursor-pointer ${
-                            scenario.housingA.propertyTaxMode === 'direct'
-                              ? 'bg-white text-slate-900'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {t.propModeDirect}
-                        </button>
-                      </div>
-                    </div>
-
-                    {scenario.housingA.propertyTaxMode === 'percent' ? (
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label htmlFor="home-a" className="block text-[11px] text-slate-600 mb-1">
-                            {t.homeValueLabel}
-                          </label>
-                          <input
-                            id="home-a"
-                            type="number"
-                            min={0}
-                            step={10000}
-                            value={scenario.housingA.homeValue}
-                            onChange={(e) =>
-                              setScenario((prev) => ({
-                                ...prev,
-                                housingA: {
-                                  ...prev.housingA,
-                                  homeValue: Math.max(0, Number(e.target.value) || 0),
-                                },
-                              }))
-                            }
-                            className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="ptax-a" className="block text-[11px] text-slate-600 mb-1">
-                            {t.propTaxPctLabel}
-                          </label>
-                          <input
-                            id="ptax-a"
-                            type="number"
-                            min={0}
-                            max={10}
-                            step={0.05}
-                            value={scenario.housingA.propertyTaxAnnualPct}
-                            onChange={(e) =>
-                              setScenario((prev) => ({
-                                ...prev,
-                                housingA: {
-                                  ...prev.housingA,
-                                  propertyTaxAnnualPct: Math.max(0, Number(e.target.value) || 0),
-                                },
-                              }))
-                            }
-                            className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div>
-                        <label htmlFor="ptax-direct-a" className="block text-[11px] text-slate-600 mb-1">
-                          {t.monthlyPropTaxLabel}
-                        </label>
-                        <input
-                          id="ptax-direct-a"
-                          type="number"
-                          min={0}
-                          step={25}
-                          value={scenario.housingA.monthlyPropertyTaxDirect}
-                          onChange={(e) =>
-                            setScenario((prev) => ({
-                              ...prev,
-                              housingA: {
-                                ...prev.housingA,
-                                monthlyPropertyTaxDirect: Math.max(0, Number(e.target.value) || 0),
-                              },
-                            }))
-                          }
-                          className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
-                        />
-                      </div>
-                    )}
-
-                    <div className="text-[11px] text-slate-600 font-mono tabular-nums pt-1 border-t border-slate-200/70">
-                      {t.monthlyPropTaxLabel}: {formatCurrency(monthlyPropTaxA)}
-                      {t.monthlySuffix}
-                    </div>
-                  </div>
-
-                  {/* State B Housing */}
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3.5 space-y-3">
-                    <div className="text-xs font-semibold text-slate-900">
-                      {t.stateBLabel} ({scenario.destinationState})
-                    </div>
-                    <div>
-                      <label htmlFor="rent-b" className="block text-[11px] text-slate-600 mb-1">
-                        {t.monthlyRentMortgageLabel}
-                      </label>
-                      <input
-                        id="rent-b"
-                        type="number"
-                        min={0}
-                        step={50}
-                        value={scenario.housingB.monthlyRentOrMortgage}
-                        onChange={(e) =>
-                          setScenario((prev) => ({
-                            ...prev,
-                            housingB: {
-                              ...prev.housingB,
-                              monthlyRentOrMortgage: Math.max(0, Number(e.target.value) || 0),
-                            },
-                          }))
-                        }
-                        className="w-full h-9 px-2.5 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums text-slate-900"
-                      />
-                    </div>
-
-                    <div>
-                      <span className="block text-[11px] text-slate-600 mb-1">
-                        {t.propertyTaxModeLabel}
-                      </span>
-                      <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-200/70 rounded-md">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setScenario((prev) => ({
-                              ...prev,
-                              housingB: { ...prev.housingB, propertyTaxMode: 'percent' },
-                            }))
-                          }
-                          className={`py-1 px-1.5 rounded text-[11px] font-medium truncate cursor-pointer ${
-                            scenario.housingB.propertyTaxMode === 'percent'
-                              ? 'bg-white text-slate-900'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {t.propModePercent}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setScenario((prev) => ({
-                              ...prev,
-                              housingB: { ...prev.housingB, propertyTaxMode: 'direct' },
-                            }))
-                          }
-                          className={`py-1 px-1.5 rounded text-[11px] font-medium truncate cursor-pointer ${
-                            scenario.housingB.propertyTaxMode === 'direct'
-                              ? 'bg-white text-slate-900'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {t.propModeDirect}
-                        </button>
-                      </div>
-                    </div>
-
-                    {scenario.housingB.propertyTaxMode === 'percent' ? (
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label htmlFor="home-b" className="block text-[11px] text-slate-600 mb-1">
-                            {t.homeValueLabel}
-                          </label>
-                          <input
-                            id="home-b"
-                            type="number"
-                            min={0}
-                            step={10000}
-                            value={scenario.housingB.homeValue}
-                            onChange={(e) =>
-                              setScenario((prev) => ({
-                                ...prev,
-                                housingB: {
-                                  ...prev.housingB,
-                                  homeValue: Math.max(0, Number(e.target.value) || 0),
-                                },
-                              }))
-                            }
-                            className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="ptax-b" className="block text-[11px] text-slate-600 mb-1">
-                            {t.propTaxPctLabel}
-                          </label>
-                          <input
-                            id="ptax-b"
-                            type="number"
-                            min={0}
-                            max={10}
-                            step={0.05}
-                            value={scenario.housingB.propertyTaxAnnualPct}
-                            onChange={(e) =>
-                              setScenario((prev) => ({
-                                ...prev,
-                                housingB: {
-                                  ...prev.housingB,
-                                  propertyTaxAnnualPct: Math.max(0, Number(e.target.value) || 0),
-                                },
-                              }))
-                            }
-                            className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div>
-                        <label htmlFor="ptax-direct-b" className="block text-[11px] text-slate-600 mb-1">
-                          {t.monthlyPropTaxLabel}
-                        </label>
-                        <input
-                          id="ptax-direct-b"
-                          type="number"
-                          min={0}
-                          step={25}
-                          value={scenario.housingB.monthlyPropertyTaxDirect}
-                          onChange={(e) =>
-                            setScenario((prev) => ({
-                              ...prev,
-                              housingB: {
-                                ...prev.housingB,
-                                monthlyPropertyTaxDirect: Math.max(0, Number(e.target.value) || 0),
-                              },
-                            }))
-                          }
-                          className="w-full h-8 px-2 rounded-md border border-[#E2E8F0] bg-white text-xs font-mono tabular-nums"
-                        />
-                      </div>
-                    )}
-
-                    <div className="text-[11px] text-slate-600 font-mono tabular-nums pt-1 border-t border-slate-200/70">
-                      {t.monthlyPropTaxLabel}: {formatCurrency(monthlyPropTaxB)}
-                      {t.monthlySuffix}
-                    </div>
-                  </div>
+                <div className="space-y-3">
+                  {renderHousingInputsCard(
+                    'housingA',
+                    scenario.originState,
+                    t.stateALabel,
+                    scenario.housingA
+                  )}
+                  {renderHousingInputsCard(
+                    'housingB',
+                    scenario.destinationState,
+                    t.stateBLabel,
+                    scenario.housingB
+                  )}
                 </div>
               )}
+            </div>
+
+            {/* Comparable Rent in State B & One-Time Moving/Closing Costs */}
+            <div className="pt-4 border-t border-slate-100 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-800">{t.relocationCostsHeading}</h3>
+              <div>
+                <label htmlFor="comp-rent-b" className="block text-[11px] text-slate-600 mb-1">
+                  {t.destComparableRentLabel}
+                </label>
+                <input
+                  id="comp-rent-b"
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={scenario.destComparableMonthlyRent}
+                  onChange={(e) =>
+                    setScenario((prev) => ({
+                      ...prev,
+                      destComparableMonthlyRent: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0] text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="moving-cost" className="block text-[11px] text-slate-600 mb-1">
+                    {t.movingCostsLabel}
+                  </label>
+                  <input
+                    id="moving-cost"
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={scenario.oneTimeMovingCosts}
+                    onChange={(e) =>
+                      setScenario((prev) => ({
+                        ...prev,
+                        oneTimeMovingCosts: Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0] text-xs font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="closing-cost" className="block text-[11px] text-slate-600 mb-1">
+                    {t.closingCostsLabel}
+                  </label>
+                  <input
+                    id="closing-cost"
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={scenario.oneTimeClosingCosts}
+                    onChange={(e) =>
+                      setScenario((prev) => ({
+                        ...prev,
+                        oneTimeClosingCosts: Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0] text-xs font-mono tabular-nums"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Notes */}
@@ -1147,7 +1272,7 @@ export default function App() {
                 value={scenario.notes}
                 onChange={(e) => setScenario((prev) => ({ ...prev, notes: e.target.value }))}
                 placeholder={t.notesPlaceholder}
-                className="w-full p-2.5 rounded-lg border border-[#E2E8F0] text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/20 focus:border-[#1E40AF]"
+                className="w-full p-2.5 rounded-lg border border-[#E2E8F0] text-xs text-slate-800 placeholder:text-slate-400"
               />
             </div>
           </div>
@@ -1156,74 +1281,371 @@ export default function App() {
           <div className="lg:col-span-7 space-y-6 print-full-width">
             {/* 4 KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* KPI 1: Paycheck Net Gain */}
+              {/* KPI 1: Combined State + Property Tax Delta */}
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 print-break-inside-avoid">
-                <div className="text-xs font-medium text-slate-500">{t.kpiNetGainTitle}</div>
+                <div className="text-xs font-medium text-slate-500">{t.kpiCombinedTaxTitle}</div>
                 <div
                   className={`mt-1.5 text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight ${
-                    isNetGainPositive ? 'text-[#059669]' : 'text-[#D97706]'
+                    combinedTaxSavesMoney ? 'text-[#059669]' : 'text-[#D97706]'
                   }`}
                 >
-                  {formatCurrency(comparison.annualTakeHomeDelta, true)}
+                  {formatCurrency(comparison.combinedStateAndPropertyTaxDelta, true)}
                   <span className="text-sm font-normal text-slate-500 ms-1">{t.annualSuffix}</span>
                 </div>
                 <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
-                  {formatCurrency(comparison.monthlyTakeHomeDelta, true)}
-                  {t.monthlySuffix} · {t.rowStateTax}:{' '}
-                  {formatCurrency(comparison.annualStateTaxDelta, true)}
+                  {t.rowStateTax}: {formatCurrency(comparison.annualStateTaxDelta, true)} · Prop Tax:{' '}
+                  {formatCurrency(comparison.annualPropertyTaxDelta, true)}
                 </div>
               </div>
 
-              {/* KPI 2: State B Take-Home Pay */}
+              {/* KPI 2: Net Annual Cash Flow Delta */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 print-break-inside-avoid">
+                <div className="text-xs font-medium text-slate-500">{t.kpiNetRelocationTitle}</div>
+                <div
+                  className={`mt-1.5 text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight ${
+                    netCashFlowPositive ? 'text-[#059669]' : 'text-[#D97706]'
+                  }`}
+                >
+                  {formatCurrency(comparison.annualNetAfterHousingDelta, true)}
+                  <span className="text-sm font-normal text-slate-500 ms-1">{t.annualSuffix}</span>
+                </div>
+                <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
+                  {formatCurrency(comparison.monthlyNetAfterHousingDelta, true)}
+                  {t.monthlySuffix} · Take-Home {formatCurrency(comparison.annualTakeHomeDelta, true)}
+                </div>
+              </div>
+
+              {/* KPI 3: Relocation Payback Horizon */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 print-break-inside-avoid">
+                <div className="text-xs font-medium text-slate-500">{t.kpiBreakEvenMonthsTitle}</div>
+                <div
+                  className={`mt-1.5 text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight ${
+                    comparison.breakEvenMonths !== null ? 'text-[#1E40AF]' : 'text-[#D97706]'
+                  }`}
+                >
+                  {comparison.breakEvenMonths !== null
+                    ? `${comparison.breakEvenMonths} ${t.monthsUnit}`
+                    : t.neverBreaksEven}
+                </div>
+                <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
+                  {comparison.breakEvenMonths !== null
+                    ? `${(comparison.breakEvenMonths / 12).toFixed(1)} ${t.yearsUnit} · `
+                    : ''}
+                  Costs: {formatCurrency(comparison.totalOneTimeRelocationCost)}
+                </div>
+              </div>
+
+              {/* KPI 4: Buy vs Rent in State B */}
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 print-break-inside-avoid">
                 <div className="text-xs font-medium text-slate-500">
-                  {t.kpiDestTakeHomeTitle} ({stateB.stateCode})
+                  {t.kpiDestRentVsBuyTitle} ({stateB.stateCode})
                 </div>
                 <div className="mt-1.5 text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
-                  {formatCurrency(stateB.annualTakeHome)}
-                  <span className="text-sm font-normal text-slate-500 ms-1">{t.annualSuffix}</span>
-                </div>
-                <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
-                  {formatCurrency(stateB.monthlyTakeHome)}
-                  {t.monthlySuffix} · Eff. tax {formatPct(stateB.effectiveTotalTaxRate)}
-                </div>
-              </div>
-
-              {/* KPI 3: Break-Even Gross Salary in State B */}
-              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 print-break-inside-avoid">
-                <div className="text-xs font-medium text-slate-500">
-                  {t.kpiBreakEvenTitle} ({stateB.stateCode})
-                </div>
-                <div className="mt-1.5 text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight text-[#D97706]">
-                  {formatCurrency(activeBreakEvenGross)}
-                  <span className="text-sm font-normal text-slate-500 ms-1">{t.annualSuffix}</span>
-                </div>
-                <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
-                  {scenario.housingEnabled ? t.postHousingEqualLabel : t.paycheckEqualLabel} ·{' '}
-                  {formatCurrency(activeBreakEvenDelta, true)} vs {stateA.stateCode}
-                </div>
-              </div>
-
-              {/* KPI 4: Net After Housing Delta */}
-              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 print-break-inside-avoid">
-                <div className="text-xs font-medium text-slate-500">{t.kpiPostHousingDeltaTitle}</div>
-                <div
-                  className={`mt-1.5 text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight ${
-                    isPostHousingPositive ? 'text-[#059669]' : 'text-[#D97706]'
-                  }`}
-                >
-                  {formatCurrency(comparison.monthlyNetAfterHousingDelta, true)}
+                  {formatCurrency(destRentVsBuy.buyVsRentMonthlyDelta, true)}
                   <span className="text-sm font-normal text-slate-500 ms-1">{t.monthlySuffix}</span>
                 </div>
                 <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
-                  {scenario.housingEnabled
-                    ? `${formatCurrency(comparison.annualNetAfterHousingDelta, true)}${t.annualSuffix} · Δ Housing ${formatCurrency(comparison.monthlyHousingDelta, true)}${t.monthlySuffix}`
-                    : t.housingDisabledHint}
+                  Buy {formatCurrency(destRentVsBuy.buyMonthlyTotal)}
+                  {t.monthlySuffix} vs Rent {formatCurrency(destRentVsBuy.rentMonthlyTotal)}
+                  {t.monthlySuffix}
                 </div>
               </div>
             </div>
 
-            {/* Side-by-Side Breakdown Table */}
+            {/* 1. Combined Tax Block: State Income Tax + Property Tax */}
+            <div
+              id="combined-tax"
+              className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden print-break-inside-avoid"
+            >
+              <div className="px-5 py-4 border-b border-[#E2E8F0]">
+                <h2 className="text-base font-semibold text-slate-900">{t.combinedTaxBlockTitle}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">{t.combinedTaxBlockSubtitle}</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-[13px] border-collapse">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-4 text-start">{t.colMetric}</th>
+                      <th className="py-2.5 px-4 text-end font-mono">
+                        {t.stateALabel} ({stateA.stateCode})
+                      </th>
+                      <th className="py-2.5 px-4 text-end font-mono">
+                        {t.stateBLabel} ({stateB.stateCode})
+                      </th>
+                      <th className="py-2.5 px-4 text-end font-mono">{t.colDelta}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    <tr>
+                      <td className="py-2.5 px-4 text-slate-800">{t.colStateIncomeTax}</td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-700">
+                        {formatCurrency(stateA.stateIncomeTax)}
+                      </td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-700">
+                        {formatCurrency(stateB.stateIncomeTax)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-end font-mono tabular-nums font-medium ${
+                          comparison.annualStateTaxDelta <= 0 ? 'text-[#059669]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {formatCurrency(comparison.annualStateTaxDelta, true)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 px-4 text-slate-800">{t.colAnnualPropertyTax}</td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-700">
+                        {formatCurrency(stateA.housing.annualPropertyTax)}
+                      </td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-700">
+                        {formatCurrency(stateB.housing.annualPropertyTax)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-end font-mono tabular-nums font-medium ${
+                          comparison.annualPropertyTaxDelta <= 0 ? 'text-[#059669]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {formatCurrency(comparison.annualPropertyTaxDelta, true)}
+                      </td>
+                    </tr>
+                    <tr className="bg-slate-50/90 font-semibold">
+                      <td className="py-2.5 px-4 text-slate-900">{t.colCombinedTax}</td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-900">
+                        {formatCurrency(stateA.combinedStateAndPropertyTax)}
+                      </td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-900">
+                        {formatCurrency(stateB.combinedStateAndPropertyTax)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-end font-mono tabular-nums ${
+                          combinedTaxSavesMoney ? 'text-[#059669]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {formatCurrency(comparison.combinedStateAndPropertyTaxDelta, true)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 px-4 text-slate-600">{t.colCombinedPctGross}</td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-600">
+                        {formatPct(stateA.combinedTaxPctOfGross)}
+                      </td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-600">
+                        {formatPct(stateB.combinedTaxPctOfGross)}
+                      </td>
+                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-600">
+                        {`${((stateB.combinedTaxPctOfGross - stateA.combinedTaxPctOfGross) * 100).toFixed(1)} pp`}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 2. Destination State Rent vs. Buy Simulator */}
+            <div
+              id="rent-vs-buy"
+              className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4 print-break-inside-avoid"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  {t.rentVsBuyBlockTitle} ({stateB.stateCode})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">{t.rentVsBuyBlockSubtitle}</p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Buy Option Card */}
+                <div
+                  className={`border rounded-lg p-4 space-y-2.5 ${
+                    scenario.housingB.tenureMode === 'own'
+                      ? 'border-[#1E40AF] bg-slate-50/70'
+                      : 'border-[#E2E8F0] bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      {t.buyOptionTitle} ({stateB.stateCode})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateHousing('housingB', { tenureMode: 'own' })}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer border ${
+                        scenario.housingB.tenureMode === 'own'
+                          ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
+                          : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
+                      }`}
+                    >
+                      {t.tenureOwnLabel}
+                    </button>
+                  </div>
+
+                  <div className="text-xl font-bold font-mono tabular-nums text-slate-900">
+                    {formatCurrency(destRentVsBuy.buyMonthlyTotal)}
+                    <span className="text-xs font-normal text-slate-500 ms-1">{t.monthlySuffix}</span>
+                  </div>
+
+                  <dl className="space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-200/70 font-mono tabular-nums">
+                    <div className="flex justify-between">
+                      <dt className="font-sans">{t.mortgagePILabel}</dt>
+                      <dd>{formatCurrency(destRentVsBuy.buyMonthlyPI)}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="font-sans">{t.rowMonthlyPropTax}</dt>
+                      <dd>{formatCurrency(destRentVsBuy.buyMonthlyPropertyTax)}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="font-sans">
+                        {t.homeInsuranceLabel} + {t.hoaLabel}
+                      </dt>
+                      <dd>{formatCurrency(destRentVsBuy.buyMonthlyInsurance + destRentVsBuy.buyMonthlyHoa)}</dd>
+                    </div>
+                    <div className="flex justify-between pt-1.5 border-t border-slate-200/70 font-semibold text-slate-900">
+                      <dt className="font-sans">{t.netAfterHousingLabel}</dt>
+                      <dd>{formatCurrency(destRentVsBuy.destNetAfterBuyAnnual)}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {/* Rent Option Card */}
+                <div
+                  className={`border rounded-lg p-4 space-y-2.5 ${
+                    scenario.housingB.tenureMode === 'rent'
+                      ? 'border-[#1E40AF] bg-slate-50/70'
+                      : 'border-[#E2E8F0] bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      {t.rentOptionTitle} ({stateB.stateCode})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScenario((prev) => ({
+                          ...prev,
+                          housingB: {
+                            ...prev.housingB,
+                            tenureMode: 'rent',
+                            monthlyRent: prev.destComparableMonthlyRent,
+                          },
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer border ${
+                        scenario.housingB.tenureMode === 'rent'
+                          ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
+                          : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
+                      }`}
+                    >
+                      {t.tenureRentLabel}
+                    </button>
+                  </div>
+
+                  <div className="text-xl font-bold font-mono tabular-nums text-slate-900">
+                    {formatCurrency(destRentVsBuy.rentMonthlyTotal)}
+                    <span className="text-xs font-normal text-slate-500 ms-1">{t.monthlySuffix}</span>
+                  </div>
+
+                  <dl className="space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-200/70 font-mono tabular-nums">
+                    <div className="flex justify-between">
+                      <dt className="font-sans">{t.rentAndInsLabel}</dt>
+                      <dd>{formatCurrency(destRentVsBuy.rentMonthlyTotal)}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="font-sans">{t.rowMonthlyPropTax}</dt>
+                      <dd>$0</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="font-sans">{t.incomeTaxSavingsNote}</dt>
+                      <dd className="text-[#059669]">
+                        {formatCurrency(comparison.annualStateTaxSavings, true)}
+                        {t.annualSuffix}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between pt-1.5 border-t border-slate-200/70 font-semibold text-slate-900">
+                      <dt className="font-sans">{t.netAfterHousingLabel}</dt>
+                      <dd>{formatCurrency(destRentVsBuy.destNetAfterRentAnnual)}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">{t.taxSavingsVsOwnershipLabel}:</span>
+                <span className="font-mono font-semibold tabular-nums text-slate-900">
+                  {formatCurrency(comparison.annualStateTaxSavings, true)} tax savings −{' '}
+                  {formatCurrency(destRentVsBuy.buyAnnualTotal)} ownership ={' '}
+                  <span
+                    className={
+                      destRentVsBuy.incomeTaxSavingsVsBuyCostAnnual >= 0
+                        ? 'text-[#059669]'
+                        : 'text-[#D97706]'
+                    }
+                  >
+                    {formatCurrency(destRentVsBuy.incomeTaxSavingsVsBuyCostAnnual, true)}
+                    {t.annualSuffix}
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            {/* 3. Relocation Break-Even Threshold */}
+            <div
+              id="break-even"
+              className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4 print-break-inside-avoid"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  {t.breakEvenRelocBlockTitle}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">{t.breakEvenRelocSubtitle}</p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3">
+                  <div className="text-[11px] text-slate-500">{t.oneTimeCostsTotalLabel}</div>
+                  <div className="mt-1 text-base font-bold font-mono tabular-nums text-[#D97706]">
+                    {formatCurrency(comparison.totalOneTimeRelocationCost)}
+                  </div>
+                </div>
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3">
+                  <div className="text-[11px] text-slate-500">{t.paybackPeriodLabel}</div>
+                  <div className="mt-1 text-base font-bold font-mono tabular-nums text-[#1E40AF]">
+                    {comparison.breakEvenMonths !== null
+                      ? `${comparison.breakEvenMonths} ${t.monthsUnit}`
+                      : '—'}
+                  </div>
+                </div>
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3">
+                  <div className="text-[11px] text-slate-500">{t.threeYearPositionLabel}</div>
+                  <div
+                    className={`mt-1 text-base font-bold font-mono tabular-nums ${
+                      comparison.threeYearNetPosition >= 0 ? 'text-[#059669]' : 'text-[#D97706]'
+                    }`}
+                  >
+                    {formatCurrency(comparison.threeYearNetPosition, true)}
+                  </div>
+                </div>
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3">
+                  <div className="text-[11px] text-slate-500">{t.fiveYearPositionLabel}</div>
+                  <div
+                    className={`mt-1 text-base font-bold font-mono tabular-nums ${
+                      comparison.fiveYearNetPosition >= 0 ? 'text-[#059669]' : 'text-[#D97706]'
+                    }`}
+                  >
+                    {formatCurrency(comparison.fiveYearNetPosition, true)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">{t.breakEvenSalaryNote}:</span>
+                <span className="font-mono font-semibold tabular-nums text-[#D97706]">
+                  {formatCurrency(comparison.breakEvenPostHousingGross)} ({formatCurrency(comparison.breakEvenPostHousingDelta, true)})
+                </span>
+              </div>
+            </div>
+
+            {/* Full Side-by-Side Breakdown Table */}
             <div
               id="breakdown"
               className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden print-break-inside-avoid"
@@ -1259,22 +1681,10 @@ export default function App() {
                         bold: true,
                       },
                       {
-                        label: t.rowPreTax401k,
-                        a: -stateA.preTax401k,
-                        b: -stateB.preTax401k,
-                        delta: -(stateB.preTax401k - stateA.preTax401k),
-                      },
-                      {
-                        label: t.rowPreTaxHsa,
-                        a: -stateA.preTaxHsaFsa,
-                        b: -stateB.preTaxHsaFsa,
-                        delta: -(stateB.preTaxHsaFsa - stateA.preTaxHsaFsa),
-                      },
-                      {
-                        label: t.rowPreTaxMed,
-                        a: -stateA.preTaxMedical,
-                        b: -stateB.preTaxMedical,
-                        delta: -(stateB.preTaxMedical - stateA.preTaxMedical),
+                        label: t.rowPreTaxTotal,
+                        a: -stateA.totalPreTax,
+                        b: -stateB.totalPreTax,
+                        delta: -(stateB.totalPreTax - stateA.totalPreTax),
                       },
                       {
                         label: t.rowFedTax,
@@ -1287,7 +1697,7 @@ export default function App() {
                         a: -stateA.stateIncomeTax,
                         b: -stateB.stateIncomeTax,
                         delta: -comparison.annualStateTaxDelta,
-                        accent: comparison.annualStateTaxDelta < 0 ? 'emerald' : undefined,
+                        accent: comparison.annualStateTaxDelta < 0 ? ('emerald' as const) : undefined,
                       },
                       {
                         label: t.rowFicaTax,
@@ -1302,34 +1712,63 @@ export default function App() {
                         delta: comparison.annualTakeHomeDelta,
                         bold: true,
                         highlightRow: true,
-                        accent: comparison.annualTakeHomeDelta >= 0 ? 'emerald' : 'amber',
-                      },
-                      {
-                        label: t.rowMonthlyTakeHome,
-                        a: stateA.monthlyTakeHome,
-                        b: stateB.monthlyTakeHome,
-                        delta: comparison.monthlyTakeHomeDelta,
-                        bold: true,
-                        accent: comparison.monthlyTakeHomeDelta >= 0 ? 'emerald' : 'amber',
+                        accent:
+                          comparison.annualTakeHomeDelta >= 0
+                            ? ('emerald' as const)
+                            : ('amber' as const),
                       },
                       ...(scenario.housingEnabled
                         ? [
                             {
-                              label: t.rowMonthlyRent,
-                              a: -stateA.monthlyRentOrMortgage,
-                              b: -stateB.monthlyRentOrMortgage,
-                              delta: -(stateB.monthlyRentOrMortgage - stateA.monthlyRentOrMortgage),
+                              label: t.rowMonthlyMortgageOrRent,
+                              a: -(stateA.housing.tenureMode === 'own'
+                                ? stateA.housing.monthlyMortgagePI
+                                : stateA.housing.monthlyRent),
+                              b: -(stateB.housing.tenureMode === 'own'
+                                ? stateB.housing.monthlyMortgagePI
+                                : stateB.housing.monthlyRent),
+                              delta: -(
+                                (stateB.housing.tenureMode === 'own'
+                                  ? stateB.housing.monthlyMortgagePI
+                                  : stateB.housing.monthlyRent) -
+                                (stateA.housing.tenureMode === 'own'
+                                  ? stateA.housing.monthlyMortgagePI
+                                  : stateA.housing.monthlyRent)
+                              ),
                             },
                             {
                               label: t.rowMonthlyPropTax,
-                              a: -stateA.monthlyPropertyTax,
-                              b: -stateB.monthlyPropertyTax,
-                              delta: -(stateB.monthlyPropertyTax - stateA.monthlyPropertyTax),
+                              a: -stateA.housing.monthlyPropertyTax,
+                              b: -stateB.housing.monthlyPropertyTax,
+                              delta: -(
+                                stateB.housing.monthlyPropertyTax - stateA.housing.monthlyPropertyTax
+                              ),
+                            },
+                            {
+                              label: t.rowMonthlyInsuranceHoa,
+                              a: -(stateA.housing.monthlyHomeInsurance + stateA.housing.monthlyHoa),
+                              b: -(stateB.housing.monthlyHomeInsurance + stateB.housing.monthlyHoa),
+                              delta: -(
+                                stateB.housing.monthlyHomeInsurance +
+                                stateB.housing.monthlyHoa -
+                                (stateA.housing.monthlyHomeInsurance + stateA.housing.monthlyHoa)
+                              ),
+                            },
+                            {
+                              label: t.rowCombinedStatePropTax,
+                              a: stateA.combinedStateAndPropertyTax,
+                              b: stateB.combinedStateAndPropertyTax,
+                              delta: comparison.combinedStateAndPropertyTaxDelta,
+                              bold: true,
+                              accent:
+                                comparison.combinedStateAndPropertyTaxDelta <= 0
+                                  ? ('emerald' as const)
+                                  : ('amber' as const),
                             },
                             {
                               label: t.rowAnnualHousingTotal,
-                              a: -stateA.annualHousingTotal,
-                              b: -stateB.annualHousingTotal,
+                              a: -stateA.housing.annualHousingTotal,
+                              b: -stateB.housing.annualHousingTotal,
                               delta: -comparison.annualHousingDelta,
                             },
                             {
@@ -1358,24 +1797,13 @@ export default function App() {
                           ]
                         : []),
                       {
-                        label: t.rowBreakEvenPaycheck,
+                        label: t.rowBreakEvenHousingSalary,
                         a: stateA.annualGross,
-                        b: comparison.breakEvenPaycheckGross,
-                        delta: comparison.breakEvenPaycheckDelta,
-                        accent: 'amber',
+                        b: comparison.breakEvenPostHousingGross,
+                        delta: comparison.breakEvenPostHousingDelta,
+                        bold: true,
+                        accent: 'amber' as const,
                       },
-                      ...(scenario.housingEnabled
-                        ? [
-                            {
-                              label: t.rowBreakEvenHousing,
-                              a: stateA.annualGross,
-                              b: comparison.breakEvenPostHousingGross,
-                              delta: comparison.breakEvenPostHousingDelta,
-                              bold: true,
-                              accent: 'amber' as const,
-                            },
-                          ]
-                        : []),
                     ].map((row) => (
                       <tr
                         key={row.label}
@@ -1418,7 +1846,13 @@ export default function App() {
               </div>
             </div>
 
-            {/* Interactive SVG Charts */}
+            {/* Charts */}
+            <RelocationTimelineSvg
+              comparison={comparison}
+              housingEnabled={scenario.housingEnabled}
+              t={t}
+            />
+
             <StateComparisonChartSvg
               comparison={comparison}
               housingEnabled={scenario.housingEnabled}
@@ -1450,15 +1884,16 @@ export default function App() {
           </section>
         )}
 
-        {/* Editorial SEO Guide & FAQ */}
-        <EditorialGuide t={t} />
+        {/* Programmatic SEO Corridors, Editorial Guide & FAQ */}
+        <EditorialGuide
+          t={t}
+          onSelectCorridor={(patch) => setScenario((prev) => ({ ...prev, ...patch }))}
+        />
       </main>
 
       <footer className="bg-white border-t border-[#E2E8F0] mt-12 no-print">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500">
-          <span>
-            StateMoveCue · {CANONICAL_ORIGIN.replace('https://', '')}
-          </span>
+          <span>StateMoveCue · {CANONICAL_ORIGIN.replace('https://', '')}</span>
           <span>{t.footerPrivacyNote}</span>
         </div>
       </footer>

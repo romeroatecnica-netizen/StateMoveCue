@@ -1,22 +1,145 @@
 import React, { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import { TranslationBundle } from '../i18n/translations';
+import {
+  buildDefaultHousingForState,
+  RelocationScenario,
+  STATE_PROFILES,
+  StateCode,
+} from '../utils/stateMoveEngine';
+
+interface CorridorDef {
+  id: string;
+  origin: StateCode;
+  dest: StateCode;
+  salary: number;
+  headline: string;
+  subline: string;
+}
+
+const PROGRAMMATIC_CORRIDORS: CorridorDef[] = [
+  {
+    id: 'ca-tx',
+    origin: 'CA',
+    dest: 'TX',
+    salary: 160000,
+    headline: 'Property Tax vs. State Income Tax: California vs. Texas',
+    subline: 'Cost of owning a home in Texas after taxes (0% income tax vs. ~1.75% property tax)',
+  },
+  {
+    id: 'ny-fl',
+    origin: 'NY',
+    dest: 'FL',
+    salary: 185000,
+    headline: 'Property Tax vs. State Income Tax: New York vs. Florida',
+    subline: 'Cost of owning a home in Florida after taxes (0% state tax vs. coastal insurance)',
+  },
+  {
+    id: 'nj-fl',
+    origin: 'NJ',
+    dest: 'FL',
+    salary: 150000,
+    headline: 'Property Tax vs. State Income Tax: New Jersey vs. Florida',
+    subline: 'Leaving NJ 2.23% property tax + progressive income tax for Florida ownership',
+  },
+  {
+    id: 'il-tx',
+    origin: 'IL',
+    dest: 'TX',
+    salary: 145000,
+    headline: 'Property Tax vs. State Income Tax: Illinois vs. Texas',
+    subline: 'Comparing IL 4.95% flat tax + 2.08% property tax against TX 0% income tax + 1.75% property tax',
+  },
+  {
+    id: 'ca-wa',
+    origin: 'CA',
+    dest: 'WA',
+    salary: 210000,
+    headline: 'Property Tax vs. State Income Tax: California vs. Washington',
+    subline: 'Cost of owning a home in Washington after taxes for high-income tech households',
+  },
+  {
+    id: 'ny-nc',
+    origin: 'NY',
+    dest: 'NC',
+    salary: 155000,
+    headline: 'Property Tax vs. State Income Tax: New York vs. North Carolina',
+    subline: 'Cost of owning a home in North Carolina after taxes (4.25% flat tax + 0.72% property tax)',
+  },
+];
 
 interface EditorialGuideProps {
   t: TranslationBundle;
+  onSelectCorridor: (scenarioPatch: Partial<RelocationScenario>) => void;
 }
 
-export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t }) => {
+export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t, onSelectCorridor }) => {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const handleApplyCorridor = (corridor: CorridorDef) => {
+    onSelectCorridor({
+      originState: corridor.origin,
+      destinationState: corridor.dest,
+      annualGrossSalary: corridor.salary,
+      useCustomDestSalary: false,
+      destinationGrossSalary: corridor.salary,
+      housingEnabled: true,
+      housingA: buildDefaultHousingForState(corridor.origin, 'own', 4.0),
+      housingB: buildDefaultHousingForState(corridor.dest, 'own', 6.35),
+      destComparableMonthlyRent: STATE_PROFILES[corridor.dest].typicalMonthlyRent,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <section id="guide" className="mt-14 pt-12 border-t border-[#E2E8F0] space-y-12 no-print">
+      {/* Programmatic SEO State-Pair Corridors */}
+      <div className="max-w-5xl">
+        <h2 className="text-2xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+          {t.programmaticTitle}
+        </h2>
+        <p className="text-sm text-slate-600 mt-1.5 max-w-[75ch]">{t.programmaticSubtitle}</p>
+
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {PROGRAMMATIC_CORRIDORS.map((c) => {
+            const profA = STATE_PROFILES[c.origin];
+            const profB = STATE_PROFILES[c.dest];
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => handleApplyCorridor(c)}
+                className="text-start bg-white border border-[#E2E8F0] hover:border-[#1E40AF] rounded-xl p-5 transition-colors flex flex-col justify-between gap-3 cursor-pointer group"
+              >
+                <div className="space-y-1.5">
+                  <div className="text-xs font-mono text-slate-500 tabular-nums">
+                    {c.origin} ({(profA.topMarginalRate * 100).toFixed(1)}% tax ·{' '}
+                    {profA.typicalPropertyTaxPct.toFixed(2)}% prop) → {c.dest} (
+                    {(profB.topMarginalRate * 100).toFixed(1)}% tax ·{' '}
+                    {profB.typicalPropertyTaxPct.toFixed(2)}% prop)
+                  </div>
+                  <h3 className="text-sm font-semibold text-slate-900 group-hover:text-[#1E40AF] transition-colors">
+                    {c.headline}
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">{c.subline}</p>
+                </div>
+                <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E40AF]">
+                  <span>${c.salary.toLocaleString('en-US')}</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Editorial Guide */}
       <div className="max-w-4xl">
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
           {t.guideTitle}
         </h2>
 
-        <div className="mt-8 grid grid-cols-1 gap-8">
+        <div className="mt-8 grid grid-cols-1 gap-6">
           <article className="bg-white border border-[#E2E8F0] rounded-xl p-6 sm:p-8 space-y-3">
             <h3 className="text-lg font-semibold text-slate-900">{t.guideSec1Title}</h3>
             <p className="text-[15px] leading-relaxed text-slate-600 max-w-[75ch]">
@@ -49,6 +172,7 @@ export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t }) => {
         </div>
       </div>
 
+      {/* FAQ */}
       <div id="faq" className="max-w-4xl">
         <h2 className="text-2xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
           {t.faqTitle}
@@ -84,6 +208,7 @@ export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t }) => {
         </div>
       </div>
 
+      {/* Disclaimer */}
       <div className="max-w-4xl bg-white border border-[#E2E8F0] rounded-xl p-6 text-xs leading-relaxed text-slate-600">
         {t.disclaimerText}
       </div>
