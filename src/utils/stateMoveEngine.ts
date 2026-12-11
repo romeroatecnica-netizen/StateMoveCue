@@ -1,4 +1,4 @@
-export const CANONICAL_ORIGIN = 'https://statemovecue.bastelar.com';
+export const CANONICAL_ORIGIN = 'https://bastelar.com/us/statemovecue';
 
 export type StateCode =
   | 'CA'

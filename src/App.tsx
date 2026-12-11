@@ -163,8 +163,10 @@ export default function App() {
         '@graph': [
           {
             '@type': 'WebApplication',
+            '@id': `${canonicalUrl}#webapp`,
             name: 'StateMoveCue',
             url: canonicalUrl,
+            mainEntityOfPage: canonicalUrl,
             applicationCategory: 'FinanceApplication',
             operatingSystem: 'All',
             inLanguage: lang,
@@ -177,6 +179,8 @@ export default function App() {
           },
           {
             '@type': 'HowTo',
+            '@id': `${canonicalUrl}#howto`,
+            mainEntityOfPage: canonicalUrl,
             name: t.heroTitle,
             description: programmaticDesc,
             step: [
