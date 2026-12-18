@@ -1,4 +1,4 @@
-import { CANONICAL_ORIGIN } from '../utils/stateMoveEngine';
+import { getCanonicalUrl } from '../config/seo';
 
 export type LangCode =
   | 'en'
@@ -30,8 +30,8 @@ export const SUPPORTED_LANGS: Array<{
   { code: 'ja', label: 'Japanese', nativeName: '日本語', dir: 'ltr' },
 ];
 
-export function getCanonicalUrlForLang(lang: LangCode): string {
-  return lang === 'en' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}/?lang=${lang}`;
+export function getCanonicalUrlForLang(): string {
+  return getCanonicalUrl();
 }
 
 export interface TranslationBundle {
@@ -194,12 +194,49 @@ export interface TranslationBundle {
   footerPrivacyNote: string;
   noStateTaxNote: string;
   pa401kNote: string;
+  backToCatalog: string;
+  backToCatalogShort: string;
+  howToTitle: string;
+  howToSubtitle: string;
+  howToSteps: Array<{ title: string; body: string }>;
+  exampleTitle: string;
+  exampleSubtitle: string;
+  exampleRows: Array<{ label: string; value: string }>;
+  exampleTakeaway: string;
+  relatedToolsTitle: string;
+  relatedToolsSubtitle: string;
+  viewFullCatalog: string;
+  aboutTitle: string;
+  aboutP1: string;
+  aboutP2: string;
+  aboutP3: string;
+  privacySectionTitle: string;
+  privacySectionBody: string;
+  privacyPolicyLinkLabel: string;
+  cookiesSectionTitle: string;
+  cookiesSectionBody: string;
+  storageKeyStateDesc: string;
+  storageKeyLangDesc: string;
+  legalSectionTitle: string;
+  legalSectionBody: string;
+  contactSectionTitle: string;
+  contactSectionBody: string;
+  footerCatalogLabel: string;
+  footerPrivacyLabel: string;
+  footerCookiesLabel: string;
+  footerLegalLabel: string;
+  footerContactLabel: string;
+  footerAboutLabel: string;
+  bannerTitle: string;
+  bannerBody: string;
+  bannerEssentialOnly: string;
+  bannerAccept: string;
 }
 
 const EN_BUNDLE: TranslationBundle = {
   metaTitle: 'StateMoveCue — Property Tax vs. State Income Tax & Cost of Owning a Home After Taxes',
   metaDescription:
-    'Compare property tax vs. state income tax across US states, simulate renting vs. buying in your destination state, calculate cost of owning a home after taxes, and find your relocation break-even.',
+    'Compare property tax vs. state income tax across US states, simulate renting vs. buying in your destination state, estimate the cost of owning a home after taxes, and review your relocation break-even.',
   navComparator: 'Simulator',
   navCombinedTax: 'Combined Tax',
   navRentVsBuy: 'Rent vs. Buy',
@@ -349,7 +386,7 @@ const EN_BUNDLE: TranslationBundle = {
   guideTitle: 'Property Tax vs. State Income Tax: The Real Cost of Owning a Home After Relocating',
   guideSec1Title: 'Why state income tax savings alone mislead homebuyers',
   guideSec1Body1:
-    'Many relocation calculators stop at paycheck withholding—showing thousands saved by leaving California, New York, or New Jersey for a zero-income-tax state like Texas, Florida, or Washington. For renters that captures most of the story, but for homebuyers and existing homeowners, state income tax is only half of the state tax equation.',
+    'Many relocation tools stop at paycheck withholding—showing thousands saved by leaving California, New York, or New Jersey for a zero-income-tax state like Texas, Florida, or Washington. For renters that captures most of the story, but for homebuyers and existing homeowners, state income tax is only half of the state tax equation.',
   guideSec1Body2:
     'Texas has 0% personal income tax, yet effective property tax rates frequently sit between 1.65% and 2.15% of assessed value compared with California’s Proposition 13 baseline near 0.75%. On a $600,000 home, the property tax jump alone can absorb $5,000 to $8,000 per year of your paycheck tax windfall.',
   guideSec2Title: 'Mortgage rate lock-in, homeowners insurance, and Rent vs. Buy in State B',
@@ -357,7 +394,7 @@ const EN_BUNDLE: TranslationBundle = {
     'Existing homeowners moving out of high-tax states often leave behind a 3.0%–4.0% mortgage rate and take on a 6.0%–6.75% rate in the destination state, while also facing coastal or windstorm homeowners insurance premiums (such as $4,000–$6,000/yr in parts of Florida or Texas).',
   guideSec2Body2:
     'StateMoveCue lets you lock in your actual current Mortgage P&I in State A and compare Buying vs. Renting in State B side-by-side so you see whether renting first or purchasing immediately preserves more post-tax cash flow.',
-  guideSec3Title: 'Calculating your Relocation Break-Even Horizon (moving & closing costs)',
+  guideSec3Title: 'Estimating your Relocation Break-Even Horizon (moving & closing costs)',
   guideSec3Body1:
     'Selling a primary residence, paying moving logistics, and covering buyer closing costs easily reaches $15,000 to $35,000+ in upfront cash. Dividing those one-time costs by your monthly net cash-flow improvement reveals how many months—or years—you must stay in the destination state before the move pays for itself.',
   guideSec3Body2:
@@ -374,7 +411,7 @@ const EN_BUNDLE: TranslationBundle = {
     },
     {
       q: 'How does the Rent vs. Buy simulator in the destination state work?',
-      a: 'StateMoveCue uses your destination home price, down payment %, mortgage interest rate, property tax %, homeowners insurance, and HOA to calculate your total monthly ownership cost, then compares it directly against a comparable monthly rent in State B alongside your state income tax savings.',
+      a: 'StateMoveCue uses your destination home price, down payment %, mortgage interest rate, property tax %, homeowners insurance, and HOA to model your total monthly ownership cost, then compares it directly against a comparable monthly rent in State B alongside your state income tax savings.',
     },
     {
       q: 'How are moving and real estate closing costs factored into the Relocation Break-Even?',
@@ -386,6 +423,73 @@ const EN_BUNDLE: TranslationBundle = {
   footerPrivacyNote: 'Client-side homeowner tax & relocation simulator · Zero server storage',
   noStateTaxNote: '0% wage income tax',
   pa401kNote: 'PA taxes 401(k) deferrals',
+  backToCatalog: '← All tools · bastelar.com',
+  backToCatalogShort: '← bastelar.com',
+  howToTitle: 'How to use this relocation simulator step by step',
+  howToSubtitle: 'Follow four quick steps to evaluate your combined tax burden, housing choice, and payback period.',
+  howToSteps: [
+    {
+      title: '1. Select State A, State B, and household pay',
+      body: 'Pick a preset corridor or choose your origin and destination states, enter annual gross salary (plus an optional State B offer), filing status, and annual pre-tax 401(k), HSA/FSA, and medical deductions.',
+    },
+    {
+      title: '2. Enter current and destination housing details',
+      body: 'Toggle Own/Buy or Rent for each state. If you hold a low locked mortgage rate in State A, enable direct P&I entry. Add home value, property tax %, annual homeowners insurance, and HOA.',
+    },
+    {
+      title: '3. Compare combined taxes and Rent vs. Buy',
+      body: 'Inspect the Combined Tax Burden table (State Income Tax + Property Tax) to see how much payroll tax savings survive higher property taxes, then weigh buying versus renting in State B.',
+    },
+    {
+      title: '4. Add moving and closing costs for payback',
+      body: 'Enter estimated moving logistics and buying/selling closing costs to see how many months it takes to break even, along with your 3-year and 5-year cumulative net position.',
+    },
+  ],
+  exampleTitle: 'Practical example: California homeowner relocating to Texas',
+  exampleSubtitle: 'Illustrative married-joint household earning $160,000 gross per year comparing a locked 3.5% CA mortgage ($820k value) against buying a $550k home in TX at 6.35%.',
+  exampleRows: [
+    { label: 'State income tax drop (CA → TX)', value: 'Approx. −$7,500 to −$8,500 / yr' },
+    { label: 'Property tax jump (0.75% CA → 1.82% TX)', value: 'Approx. +$3,800 / yr' },
+    { label: 'Homeowners insurance & HOA shift', value: 'Approx. +$700 to +$1,500 / yr' },
+    { label: 'One-time moving + closing outlay', value: '$24,000 upfront (Year 0)' },
+  ],
+  exampleTakeaway:
+    'Even when gross salary is unchanged, the higher Texas property tax and new mortgage rate absorb a meaningful slice of the state income tax elimination. Reviewing the combined tax row and the 7-year cumulative curve prevents underestimating your true payback timeline.',
+  relatedToolsTitle: 'Related tools',
+  relatedToolsSubtitle: 'Companion simulators and practical guides from the bastelar.com catalog for US pay, benefits, and mortgages.',
+  viewFullCatalog: 'Browse full bastelar.com catalog →',
+  aboutTitle: 'About StateMoveCue & bastelar.com',
+  aboutP1:
+    'StateMoveCue is part of bastelar.com, an independent digital publishing and software project run by Bastelar Digital (Madrid, Spain). Our goal is to build practical, focused web guides and deterministic decision simulators that help households compare financial, tax, and housing trade-offs without clutter or hidden fees.',
+  aboutP2:
+    'Every tool in the catalog follows a structured editorial and verification workflow: tax brackets, standard deductions, and typical effective property tax rates are reviewed periodically against public federal and state guidance, and all formulas run locally in your browser with transparent line-by-line breakdowns.',
+  aboutP3:
+    'Methodological note: StateMoveCue is strictly orientative and educational. It models simplified federal/state brackets, FICA, mortgage amortization, and user-supplied property tax and insurance estimates. Local city taxes, homestead exemptions, SALT itemization, and lender fees vary by jurisdiction and do not constitute binding tax, legal, or financial advice.',
+  privacySectionTitle: 'Privacy & local browser execution',
+  privacySectionBody:
+    'StateMoveCue operates 100% client-side with zero active advertising networks, zero third-party ad cookies, and zero server uploads. All salary, housing, and note entries stay on your device unless you choose to copy a share link or export a file.',
+  privacyPolicyLinkLabel: 'Read full Privacy Policy (bastelar.com/privacy/)',
+  cookiesSectionTitle: 'Cookies & local storage',
+  cookiesSectionBody:
+    'This tool does not set advertising or analytics tracking cookies. It only writes strictly technical preferences to browser localStorage so your scenario and language persist between visits. You can clear them anytime with Reset or your browser settings.',
+  storageKeyStateDesc: 'saved scenario inputs and notes (local only)',
+  storageKeyLangDesc: 'selected interface language',
+  legalSectionTitle: 'Legal notice',
+  legalSectionBody:
+    'Published by Bastelar Digital for informational and planning purposes. The publisher makes no warranty regarding the accuracy of third-party rates or future legislative changes. Users should confirm final figures with a licensed CPA, tax advisor, or mortgage lender before acting.',
+  contactSectionTitle: 'Contact & privacy requests',
+  contactSectionBody:
+    'For technical support, content corrections, suggestions, or data-protection and privacy inquiries regarding bastelar.com, contact our editorial team directly by email:',
+  footerCatalogLabel: 'bastelar.com catalog',
+  footerPrivacyLabel: 'Privacy Policy',
+  footerCookiesLabel: 'Cookies & storage',
+  footerLegalLabel: 'Legal notice',
+  footerContactLabel: 'Contact',
+  footerAboutLabel: 'About us',
+  bannerTitle: 'Privacy & storage notice',
+  bannerBody: 'Optional analytics or non-technical storage is active on this page. Choose how you want to continue or review our policy.',
+  bannerEssentialOnly: 'Essential only',
+  bannerAccept: 'Accept',
 };
 
 const ES_BUNDLE: TranslationBundle = {
@@ -579,6 +683,73 @@ const ES_BUNDLE: TranslationBundle = {
   footerPrivacyNote: 'Simulador fiscal e inmobiliario local · Cero almacenamiento en servidor',
   noStateTaxNote: '0 % impuesto estatal salarial',
   pa401kNote: 'PA grava aportaciones 401(k)',
+  backToCatalog: '← Volver al catálogo bastelar.com',
+  backToCatalogShort: '← bastelar.com',
+  howToTitle: 'Cómo usar este simulador de mudanza paso a paso',
+  howToSubtitle: 'Cuatro pasos claros para evaluar tu carga fiscal combinada, vivienda en destino y plazo de amortización.',
+  howToSteps: [
+    {
+      title: '1. Elige Estado A, Estado B y salario anual',
+      body: 'Selecciona una ruta frecuente o tus propios estados, introduce el salario bruto anual (y una oferta opcional en Estado B), estado civil y deducciones pre-impuestos.',
+    },
+    {
+      title: '2. Configura tu vivienda actual y en destino',
+      body: 'Elige Propiedad/Compra o Alquiler en cada estado. Si tienes una hipoteca fija baja en Estado A, introduce tu cuota P&I directa junto con valor de vivienda, property tax %, seguro de hogar y HOA.',
+    },
+    {
+      title: '3. Contrasta carga fiscal combinada y Alquiler vs. Compra',
+      body: 'Revisa el bloque de IRPF estatal + Property Tax y compara comprar frente a alquilar en el Estado B para ver cuánto ahorro fiscal neto permanece.',
+    },
+    {
+      title: '4. Añade costes únicos de mudanza y compraventa',
+      body: 'Incluye gastos de mudanza y cierre inmobiliario para estimar en cuántos meses se recupera la inversión y tu balance acumulado a 3 y 5 años.',
+    },
+  ],
+  exampleTitle: 'Ejemplo práctico: propietario que se muda de California a Texas',
+  exampleSubtitle: 'Hogar casado con declaración conjunta y $160,000 brutos anuales comparando una hipoteca bloqueada al 3.5 % en CA ($820k) frente a comprar por $550k en TX al 6.35 %.',
+  exampleRows: [
+    { label: 'Bajada de IRPF estatal (CA → TX)', value: 'Aprox. −$7,500 a −$8,500 / año' },
+    { label: 'Subida de property tax (0.75 % CA → 1.82 % TX)', value: 'Aprox. +$3,800 / año' },
+    { label: 'Cambio en seguro de hogar y HOA', value: 'Aprox. +$700 a +$1,500 / año' },
+    { label: 'Coste único de mudanza + compraventa', value: '$24,000 iniciales (Año 0)' },
+  ],
+  exampleTakeaway:
+    'Aunque el salario bruto no cambie, un property tax más alto en Texas y un nuevo tipo hipotecario absorben parte importante del ahorro en IRPF estatal. Revisar la carga fiscal combinada y la curva a 7 años ayuda a fijar expectativas reales.',
+  relatedToolsTitle: 'Herramientas relacionadas',
+  relatedToolsSubtitle: 'Simuladores y guías prácticas del catálogo bastelar.com sobre salarios en EE. UU., ayudas e hipotecas.',
+  viewFullCatalog: 'Ver catálogo completo de bastelar.com →',
+  aboutTitle: 'Sobre nosotros · bastelar.com',
+  aboutP1:
+    'StateMoveCue forma parte de bastelar.com, una iniciativa digital independiente operada por Bastelar Digital (Madrid, España). Desarrollamos guías prácticas y simuladores deterministas orientados a comparar decisiones de fiscalidad, salario y vivienda de forma transparente y sin registro.',
+  aboutP2:
+    'Cada herramienta sigue un enfoque editorial sobrio y de verificación periódica: los tramos fiscales, deducciones estándar y tipos medios de property tax se revisan frente a referencias públicas, y todos los modelos se ejecutan localmente en tu navegador.',
+  aboutP3:
+    'Nota metodológica: esta utilidad tiene carácter estrictamente orientativo y educativo. No incluye todos los impuestos municipales, exenciones homestead ni deducciones detalladas, y no constituye asesoramiento fiscal, legal ni financiero vinculante.',
+  privacySectionTitle: 'Privacidad y ejecución local',
+  privacySectionBody:
+    'StateMoveCue funciona 100 % en el navegador sin redes publicitarias activas, sin cookies de anuncios de terceros y sin envío de datos a servidores. Tus cifras y notas permanecen en tu dispositivo salvo que exportes un archivo o copies un enlace.',
+  privacyPolicyLinkLabel: 'Leer Política de Privacidad completa (bastelar.com/privacy/)',
+  cookiesSectionTitle: 'Política de Cookies y almacenamiento local',
+  cookiesSectionBody:
+    'No instalamos cookies publicitarias ni de analítica de seguimiento. Solo guardamos preferencias estrictamente técnicas en localStorage para conservar tu escenario y tu idioma entre visitas.',
+  storageKeyStateDesc: 'parámetros del escenario y notas guardadas localmente',
+  storageKeyLangDesc: 'idioma de interfaz seleccionado',
+  legalSectionTitle: 'Aviso Legal',
+  legalSectionBody:
+    'Publicado por Bastelar Digital con fines informativos y de planificación. No se garantiza la vigencia exacta frente a cambios normativos locales; contrasta siempre las cifras con un profesional fiscal o entidad financiera.',
+  contactSectionTitle: 'Contacto y derechos de privacidad',
+  contactSectionBody:
+    'Para soporte técnico, sugerencias, correcciones o ejercicio de derechos de privacidad relacionados con bastelar.com, escríbenos a:',
+  footerCatalogLabel: 'Catálogo bastelar.com',
+  footerPrivacyLabel: 'Privacidad',
+  footerCookiesLabel: 'Cookies y almacenamiento',
+  footerLegalLabel: 'Aviso Legal',
+  footerContactLabel: 'Contacto',
+  footerAboutLabel: 'Sobre nosotros',
+  bannerTitle: 'Aviso de privacidad y almacenamiento',
+  bannerBody: 'Se ha detectado analítica opcional o almacenamiento no técnico. Elige cómo deseas continuar o consulta nuestra política.',
+  bannerEssentialOnly: 'Solo esenciales',
+  bannerAccept: 'Aceptar',
 };
 
 const FR_BUNDLE: TranslationBundle = {
@@ -598,6 +769,8 @@ const FR_BUNDLE: TranslationBundle = {
   rentVsBuyBlockTitle: 'Simulateur Louer vs Acheter dans l’État de destination',
   breakEvenRelocBlockTitle: 'Seuil d’équilibre du déménagement (frais de notaire & déménagement inclus)',
   programmaticTitle: 'Corridors fréquents : Property Tax vs State Income Tax',
+  backToCatalog: '← Tous les outils · bastelar.com',
+  relatedToolsTitle: 'Outils associés',
 };
 
 const DE_BUNDLE: TranslationBundle = {
@@ -610,13 +783,29 @@ const DE_BUNDLE: TranslationBundle = {
   navRentVsBuy: 'Mieten vs. Kaufen',
   navBreakEven: 'Break-Even',
   navGuide: 'Ratgeber',
-  heroTitle: 'Steuer- & Immobilien-Umzugsrechner (Income Tax + Property Tax) für US-Bundesstaaten',
+  heroTitle: 'Steuer- & Immobilien-Umzugssimulator (Income Tax + Property Tax) für US-Bundesstaaten',
   heroSubtitle:
     'Vergleichen Sie kombinierte Einkommen- und Grundsteuern, Mieten vs. Kaufen im Zielstaat sowie die Amortisation Ihrer Umzugs- und Kaufnebenkosten.',
   combinedTaxBlockTitle: 'Kombinierte Steuerlast: State Income Tax + Property Tax',
   rentVsBuyBlockTitle: 'Mieten vs. Kaufen im Zielstaat',
   breakEvenRelocBlockTitle: 'Umzugs-Amortisation (inkl. Umzugs- und Kaufnebenkosten)',
   programmaticTitle: 'Beliebte Korridore: Property Tax vs. State Income Tax',
+  backToCatalog: '← Zur Übersicht · bastelar.com',
+  relatedToolsTitle: 'Ähnliche Tools',
+  relatedToolsSubtitle: 'Ergänzende Simulatoren und Praxisleitfäden aus dem Katalog von bastelar.com.',
+  viewFullCatalog: 'Gesamten Katalog bastelar.com öffnen →',
+  howToTitle: 'Schritt-für-Schritt-Anleitung für diesen Simulator',
+  aboutTitle: 'Über StateMoveCue & bastelar.com',
+  privacySectionTitle: 'Datenschutz & lokale Ausführung',
+  cookiesSectionTitle: 'Cookies & lokaler Speicher',
+  legalSectionTitle: 'Impressum & Rechtlicher Hinweis',
+  contactSectionTitle: 'Kontakt & Datenschutzanfragen',
+  footerCatalogLabel: 'bastelar.com Übersicht',
+  footerPrivacyLabel: 'Datenschutz',
+  footerCookiesLabel: 'Cookies & Speicher',
+  footerLegalLabel: 'Impressum',
+  footerContactLabel: 'Kontakt',
+  footerAboutLabel: 'Über uns',
 };
 
 const PT_BUNDLE: TranslationBundle = {

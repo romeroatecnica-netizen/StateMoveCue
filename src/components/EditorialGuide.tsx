@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { TranslationBundle } from '../i18n/translations';
 import {
@@ -74,8 +74,6 @@ interface EditorialGuideProps {
 }
 
 export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t, onSelectCorridor }) => {
-  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
-
   const handleApplyCorridor = (corridor: CorridorDef) => {
     onSelectCorridor({
       originState: corridor.origin,
@@ -133,6 +131,49 @@ export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t, onSelectCorri
         </div>
       </div>
 
+      {/* Step-by-Step Practical Walkthrough */}
+      <div className="max-w-5xl">
+        <h2 className="text-2xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+          {t.howToTitle}
+        </h2>
+        <p className="text-sm text-slate-600 mt-1.5 max-w-[75ch]">{t.howToSubtitle}</p>
+
+        <ol className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {t.howToSteps.map((step) => (
+            <li
+              key={step.title}
+              className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-1.5"
+            >
+              <h3 className="text-sm font-semibold text-slate-900">{step.title}</h3>
+              <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {/* Practical Worked Example */}
+      <div className="max-w-4xl bg-white border border-[#E2E8F0] rounded-xl p-6 sm:p-8 space-y-4">
+        <div className="space-y-1.5">
+          <h2 className="text-xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+            {t.exampleTitle}
+          </h2>
+          <p className="text-sm text-slate-600 leading-relaxed max-w-[75ch]">{t.exampleSubtitle}</p>
+        </div>
+
+        <dl className="divide-y divide-slate-100 border-y border-slate-100 text-xs sm:text-sm">
+          {t.exampleRows.map((row) => (
+            <div key={row.label} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <dt className="text-slate-700 font-medium">{row.label}</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600 max-w-[75ch]">
+          {t.exampleTakeaway}
+        </p>
+      </div>
+
       {/* Editorial Guide */}
       <div className="max-w-4xl">
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
@@ -172,39 +213,27 @@ export const EditorialGuide: React.FC<EditorialGuideProps> = ({ t, onSelectCorri
         </div>
       </div>
 
-      {/* FAQ */}
-      <div id="faq" className="max-w-4xl">
+      {/* FAQ (native details so all answers exist directly in initial DOM) */}
+      <div id="faq" className="max-w-4xl scroll-mt-6">
         <h2 className="text-2xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
           {t.faqTitle}
         </h2>
 
         <div className="mt-6 bg-white border border-[#E2E8F0] rounded-xl divide-y divide-[#E2E8F0]">
-          {t.faqs.map((item, idx) => {
-            const isOpen = openFaqIndex === idx;
-            return (
-              <div key={item.q}>
-                <button
-                  type="button"
-                  onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                  aria-expanded={isOpen}
-                  className="w-full flex items-center justify-between gap-4 px-6 py-4 text-start text-[15px] font-semibold text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <span>{item.q}</span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-150 ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
-                {isOpen && (
-                  <div className="px-6 pb-5 pt-1 text-[15px] leading-relaxed text-slate-600 max-w-[75ch]">
-                    {item.a}
-                  </div>
-                )}
+          {t.faqs.map((item, idx) => (
+            <details key={item.q} open={idx === 0} className="group">
+              <summary className="list-none w-full flex items-center justify-between gap-4 px-6 py-4 text-start text-[15px] font-semibold text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer">
+                <span>{item.q}</span>
+                <ChevronDown
+                  className="w-4 h-4 text-slate-500 shrink-0 transition-transform duration-150 group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="px-6 pb-5 pt-1 text-[15px] leading-relaxed text-slate-600 max-w-[75ch]">
+                {item.a}
               </div>
-            );
-          })}
+            </details>
+          ))}
         </div>
       </div>
 

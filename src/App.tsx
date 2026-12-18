@@ -10,16 +10,25 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
+import { ConditionalPrivacyBanner } from './components/ConditionalPrivacyBanner';
 import { EditorialGuide } from './components/EditorialGuide';
+import { RelatedToolsSection } from './components/RelatedToolsSection';
 import {
   BreakEvenCurveSvg,
   RelocationTimelineSvg,
   StateComparisonChartSvg,
   StateMoveCueSvg,
 } from './components/StateCharts';
+import { TrustAndLegalSection } from './components/TrustAndLegalSection';
+import {
+  CANONICAL_URL,
+  CONTACT_EMAIL,
+  PARENT_SITE_URL,
+  PRIVACY_POLICY_URL,
+} from './config/seo';
+import { useSeo } from './hooks/useSeo';
 import {
   detectInitialLanguage,
-  getCanonicalUrlForLang,
   LangCode,
   SUPPORTED_LANGS,
   TRANSLATIONS,
@@ -27,7 +36,6 @@ import {
 import {
   buildComparisonCsv,
   calculateMonthlyMortgagePI,
-  CANONICAL_ORIGIN,
   compareRelocation,
   computeMonthlyPropertyTax,
   decodeScenarioFromHash,
@@ -115,108 +123,24 @@ export default function App() {
     }
   }, [scenario]);
 
-  // Persist language & sync programmatic SEO metadata / JSON-LD / dir="rtl|ltr"
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_LANG_KEY, lang);
-    } catch {
-      // ignore storage errors
-    }
-
-    document.documentElement.lang = lang;
-    document.documentElement.dir = langMeta.dir;
-
-    const programmaticTitle =
-      lang === 'en'
-        ? `Property Tax vs. State Income Tax: ${profileA.name} vs. ${profileB.name} | StateMoveCue`
-        : t.metaTitle;
-    const programmaticDesc =
-      lang === 'en'
-        ? `Compare property tax vs. state income tax moving from ${profileA.name} to ${profileB.name}, rent vs. buy in ${profileB.name}, cost of owning a home after taxes, and relocation break-even.`
-        : t.metaDescription;
-
-    document.title = programmaticTitle;
-
-    const canonicalUrl = getCanonicalUrlForLang(lang);
-
-    const setMeta = (selector: string, content: string) => {
-      const el = document.querySelector(selector);
-      if (el) el.setAttribute('content', content);
-    };
-
-    setMeta('meta[name="description"]', programmaticDesc);
-    setMeta('meta[property="og:title"]', programmaticTitle);
-    setMeta('meta[property="og:description"]', programmaticDesc);
-    setMeta('meta[property="og:url"]', canonicalUrl);
-    setMeta('meta[name="twitter:title"]', programmaticTitle);
-    setMeta('meta[name="twitter:description"]', programmaticDesc);
-
-    const canonicalLink = document.querySelector('link[rel="canonical"]');
-    if (canonicalLink) {
-      canonicalLink.setAttribute('href', canonicalUrl);
-    }
-
-    const jsonLdEl = document.getElementById('statemovecue-jsonld');
-    if (jsonLdEl) {
-      const schemaGraph = {
-        '@context': 'https://schema.org',
-        '@graph': [
-          {
-            '@type': 'WebApplication',
-            '@id': `${canonicalUrl}#webapp`,
-            name: 'StateMoveCue',
-            url: canonicalUrl,
-            mainEntityOfPage: canonicalUrl,
-            applicationCategory: 'FinanceApplication',
-            operatingSystem: 'All',
-            inLanguage: lang,
-            description: programmaticDesc,
-            offers: {
-              '@type': 'Offer',
-              price: '0',
-              priceCurrency: 'USD',
-            },
-          },
-          {
-            '@type': 'HowTo',
-            '@id': `${canonicalUrl}#howto`,
-            mainEntityOfPage: canonicalUrl,
-            name: t.heroTitle,
-            description: programmaticDesc,
-            step: [
-              { '@type': 'HowToStep', name: t.schemaStep1, text: t.originStateLabel },
-              { '@type': 'HowToStep', name: t.schemaStep2, text: t.combinedTaxBlockTitle },
-              { '@type': 'HowToStep', name: t.schemaStep3, text: t.rentVsBuyBlockTitle },
-              { '@type': 'HowToStep', name: t.schemaStep4, text: t.breakEvenRelocBlockTitle },
-            ],
-          },
-          {
-            '@type': 'FAQPage',
-            mainEntity: t.faqs.map((faq) => ({
-              '@type': 'Question',
-              name: faq.q,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: faq.a,
-              },
-            })),
-          },
-        ],
-      };
-      jsonLdEl.textContent = JSON.stringify(schemaGraph);
-    }
-  }, [lang, langMeta.dir, profileA.name, profileB.name, t]);
+  // Persist language & sync SEO metadata / JSON-LD / dir="rtl|ltr" (canonical remains pinned)
+  useSeo({
+    lang,
+    dir: langMeta.dir,
+    originStateName: profileA.name,
+    destinationStateName: profileB.name,
+    t,
+    storageLangKey: STORAGE_LANG_KEY,
+  });
 
   const handleLanguageChange = (nextLang: LangCode) => {
     setLang(nextLang);
     try {
       const url = new URL(window.location.href);
-      if (nextLang === 'en') {
+      if (url.searchParams.has('lang')) {
         url.searchParams.delete('lang');
-      } else {
-        url.searchParams.set('lang', nextLang);
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${window.location.hash}`);
       }
-      window.history.replaceState(null, '', `${url.pathname}${url.search}${window.location.hash}`);
     } catch {
       // ignore URL update issues
     }
@@ -275,9 +199,8 @@ export default function App() {
 
   const canonicalShareUrl = useMemo(() => {
     const hash = encodeScenarioToHash(scenario);
-    const base = lang === 'en' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}/?lang=${lang}`;
-    return `${base}${hash}`;
-  }, [scenario, lang]);
+    return `${CANONICAL_URL}${hash}`;
+  }, [scenario]);
 
   const whatsappHref = useMemo(() => {
     const {
@@ -331,7 +254,7 @@ export default function App() {
     const payload = JSON.stringify(
       {
         app: 'StateMoveCue',
-        canonicalOrigin: CANONICAL_ORIGIN,
+        canonicalUrl: CANONICAL_URL,
         exportedAt: new Date().toISOString(),
         scenario,
       },
@@ -693,15 +616,25 @@ export default function App() {
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
       {/* Three-Zone Top Bar Contract */}
       <header className="bg-white border-b border-[#E2E8F0] no-print">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#comparator"
-            className="text-lg font-bold tracking-tight text-[#1E40AF] whitespace-nowrap shrink-0"
-          >
-            StateMoveCue
-          </a>
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+            <a
+              href={PARENT_SITE_URL}
+              className="text-[11px] sm:text-xs font-medium text-slate-600 hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            >
+              <span className="hidden sm:inline">{t.backToCatalog}</span>
+              <span className="sm:hidden">{t.backToCatalogShort}</span>
+            </a>
+            <span className="h-4 w-px bg-[#E2E8F0] shrink-0" aria-hidden="true" />
+            <a
+              href="#comparator"
+              className="text-base sm:text-lg font-bold tracking-tight text-[#1E40AF] whitespace-nowrap shrink-0"
+            >
+              StateMoveCue
+            </a>
+          </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <nav className="hidden xl:flex items-center gap-5 text-sm font-medium text-slate-600">
             <a
               href="#comparator"
               className="hover:text-slate-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
@@ -742,7 +675,7 @@ export default function App() {
               id="lang-switcher"
               value={lang}
               onChange={(e) => handleLanguageChange(e.target.value as LangCode)}
-              className="h-9 px-3 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium text-slate-800 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/20 focus:border-[#1E40AF] cursor-pointer"
+              className="h-9 max-w-[104px] sm:max-w-none px-2 sm:px-3 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium text-slate-800 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/20 focus:border-[#1E40AF] cursor-pointer"
             >
               {SUPPORTED_LANGS.map((l) => (
                 <option key={l.code} value={l.code}>
@@ -1893,14 +1826,66 @@ export default function App() {
           t={t}
           onSelectCorridor={(patch) => setScenario((prev) => ({ ...prev, ...patch }))}
         />
+
+        {/* Related tools from the bastelar.com catalog */}
+        <RelatedToolsSection lang={lang} t={t} />
+
+        {/* About, Privacy, Cookies/Local Storage, Legal Notice & Contact (visible in initial DOM) */}
+        <TrustAndLegalSection t={t} />
       </main>
 
       <footer className="bg-white border-t border-[#E2E8F0] mt-12 no-print">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500">
-          <span>StateMoveCue · {CANONICAL_ORIGIN.replace('https://', '')}</span>
-          <span>{t.footerPrivacyNote}</span>
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-7 space-y-4">
+          <nav
+            aria-label="Footer navigation"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-700"
+          >
+            <a
+              href={PARENT_SITE_URL}
+              className="hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              {t.footerCatalogLabel}
+            </a>
+            <a
+              href={PRIVACY_POLICY_URL}
+              className="hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              {t.footerPrivacyLabel}
+            </a>
+            <a
+              href="#cookies-storage"
+              className="hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              {t.footerCookiesLabel}
+            </a>
+            <a
+              href="#legal-notice"
+              className="hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              {t.footerLegalLabel}
+            </a>
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              {t.footerContactLabel}
+            </a>
+            <a
+              href="#about"
+              className="hover:text-[#1E40AF] hover:underline underline-offset-4 whitespace-nowrap"
+            >
+              {t.footerAboutLabel}
+            </a>
+          </nav>
+
+          <div className="pt-3 border-t border-[#E2E8F0] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
+            <span>StateMoveCue · {CANONICAL_URL.replace('https://', '')}</span>
+            <span>{t.footerPrivacyNote}</span>
+          </div>
         </div>
       </footer>
+
+      <ConditionalPrivacyBanner t={t} />
     </div>
   );
 }

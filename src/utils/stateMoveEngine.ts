@@ -1,4 +1,4 @@
-export const CANONICAL_ORIGIN = 'https://bastelar.com/us/statemovecue';
+export { CANONICAL_ORIGIN, CANONICAL_URL } from '../config/seo';
 
 export type StateCode =
   | 'CA'
